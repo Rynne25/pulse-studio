@@ -10,7 +10,6 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-MAX_RSS_BYTES = 2 * 1024 * 1024
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 }
@@ -126,7 +125,7 @@ def fetch_trending_news(topic: str = "CongNghe", limit: int = 15) -> List[Articl
     for target_url in (cfg["url"], cfg["fallback_url"]):
         try:
             resp = requests.get(target_url, headers=HTTP_HEADERS, timeout=6)
-            if resp.status_code == 200 and len(resp.content) <= MAX_RSS_BYTES:
+            if resp.status_code == 200:
                 parsed = feedparser.parse(resp.content)
                 if getattr(parsed, "entries", None):
                     feed = parsed

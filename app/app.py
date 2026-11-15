@@ -1,6 +1,6 @@
 """
-THE PULSE STUDIO - MAIN ENTRY POINT
-Kiến trúc Swiss Bento Light Studio (KPI Ribbon + 3 Tabs chuyên biệt)
+HỆ THỐNG PHÂN TÍCH XU HƯỚNG & TỐI ƯU BÀI ĐĂNG AI - MAIN ENTRY POINT
+Kiến trúc Bento Light (KPI Ribbon + 3 Tabs chuyên biệt)
 Chuyên đề: Phân Tích Xu Hướng Mạng Xã Hội & Tối Ưu Bài Đăng Tích Hợp AI Tạo Sinh
 """
 
@@ -33,7 +33,7 @@ from app.components.utils import resolve_active_evaluation, render_clean_html
 
 def main() -> None:
     st.set_page_config(
-        page_title="The Pulse Studio — Phân Tích Xu Hướng & Tối Ưu Hóa Bài Đăng AI",
+        page_title="Hệ Thống Phân Tích Xu Hướng & Tối Ưu Bài Đăng AI",
         page_icon="⚡",
         layout="wide",
         initial_sidebar_state="collapsed",
@@ -82,7 +82,7 @@ def main() -> None:
         [
             "📡 Radar Xu Hướng & Nguồn Tin",
             "⚡ Xưởng Biên Tập & Tối Ưu Hóa",
-            "🧪 Thực Nghiệm & Báo Cáo Khóa Luận",
+            "🧪 Thực Nghiệm & Báo Cáo",
         ]
     )
 
@@ -105,7 +105,7 @@ def main() -> None:
         """
         <div style="border-top: 1px solid #E2E8F0; margin-top: 2.5rem; padding: 1rem 0 2rem 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; font-size: 0.75rem; color: #64748B;">
             <div>
-                © 2026 <strong style="color: #0F172A;">The Pulse Studio</strong> · Hệ Thống Phân Tích Xu Hướng & Tối Ưu Bài Đăng AI.
+                © 2026 <strong style="color: #0F172A;">Hệ Thống Phân Tích Xu Hướng &amp; Tối Ưu Bài Đăng AI</strong> · Đồ án Môn học Khoa học Dữ liệu.
             </div>
             <div style="display: flex; gap: 1.25rem; flex-wrap: wrap;">
                 <span>AI Biên Tập: <strong style="color: #4F46E5;">Gemini 3.8 Flash</strong></span>

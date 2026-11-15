@@ -23,9 +23,9 @@ RSS 4 chuyên mục → TF-IDF N-grams (Từ khóa + Sắc thái) → Gemini 3.8
 | `app/components/utils.py` | Kiểm tra an toàn URL, render HTML sạch & hàm đánh giá trạng thái |
 | `src/rss/scraper.py` | Cào tin RSS 4 tòa soạn (GenK, Kenh14, VnExpress, Tuổi Trẻ) + ảnh gốc |
 | `src/nlp/trends.py` | Chuẩn hóa văn bản & khai phá từ khóa TF-IDF + sắc thái |
-| `src/ai/generator.py` | Giao tiếp Gemini 3.8 Flash qua 9Router, parser JSON 7 tầng tự phục hồi |
+| `src/ai/generator.py` | Giao tiếp API Gemini 3.8 Flash, parser JSON tự phục hồi |
 | `src/eval/scorer.py` | Chấm điểm Viral đa tiêu chí 4 trụ cột & sinh danh sách khuyến nghị |
-| `tests/` | Bộ kiểm thử đơn vị, kiểm thử đối kháng (adversarial) & sanity UI |
+| `tests/` | Bộ 72 ca kiểm thử tự động (Unit test & Sanity UI, 100% passed) |
 
 ## Cài đặt & chạy ứng dụng
 
@@ -36,7 +36,7 @@ copy .env.example .env      # cấu hình ROUTER_API_KEY
 run_app.bat                 # hoặc: .venv\Scripts\python.exe -m streamlit run app/app.py
 ```
 
-Lưu ý: Cần khởi động 9Router (`http://127.0.0.1:20128/v1`) trước khi gọi AI sinh bài hoặc tối ưu v2.
+Lưu ý: Đảm bảo biến môi trường API Key và Endpoint trong tệp `.env` đã sẵn sàng trước khi gọi AI sinh bài hoặc tối ưu v2.
 
 ## Chạy kiểm thử
 

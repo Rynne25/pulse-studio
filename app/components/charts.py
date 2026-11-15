@@ -1,5 +1,5 @@
 """
-THE PULSE STUDIO - HỆ THỐNG BIỂU ĐỒ TRỰC QUAN CAO CẤP (ALTAIR & ANIMATED SVG)
+HỆ THỐNG BIỂU ĐỒ TRỰC QUAN (ALTAIR & SVG)
 - Top từ khóa TF-IDF có track nền, xếp hạng #1-#8 và nhãn % trực tiếp
 - Donut sắc thái cộng đồng có KPI trung tâm & nền trong suốt hoàn toàn
 - Animated SVG Radial Score Gauge đa vòng

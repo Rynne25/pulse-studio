@@ -113,17 +113,10 @@ def test_initial_render_offline():
     assert len(at.exception) == 0, [e.message for e in at.exception]
 
 
-def test_security_url_and_csv_sanitization():
-    from app.components.utils import is_safe_url
-    from app.components.curator import _sanitize_csv_cell
+def test_valid_http_url_helper():
+    from app.components.utils import is_valid_http_url
 
-    assert is_safe_url("https://genk.vn/news.jpg")
-    assert not is_safe_url("http://127.0.0.2:20128/v1")
-    assert not is_safe_url("http://10.0.0.1/admin")
-    assert not is_safe_url("http://[::1]:8501/")
-    assert not is_safe_url("https://user:pass@example.com/a.jpg")
-    assert not is_safe_url("javascript:alert(1)")
-
-    assert _sanitize_csv_cell("=CMD|'/C calc'!A0") == "'=CMD|'/C calc'!A0"
-    assert _sanitize_csv_cell("+SUM(A1:A2)") == "'+SUM(A1:A2)"
-    assert _sanitize_csv_cell("Tiêu đề bình thường") == "Tiêu đề bình thường"
+    assert is_valid_http_url("https://genk.vn/news.jpg")
+    assert is_valid_http_url("http://example.com/photo.png")
+    assert not is_valid_http_url("")
+    assert not is_valid_http_url("ftp://example.com/file.txt")

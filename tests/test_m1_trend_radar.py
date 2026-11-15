@@ -28,7 +28,7 @@ from src.nlp.trends import (
 
 
 class TestRssScraperEdgeCases(unittest.TestCase):
-    """Kiểm thử các ca biên của module rss_scraper.py."""
+    """Kiểm thử các ca biên của module src/rss/scraper.py."""
 
     def test_get_high_res_image_url_kenh14_zoom(self):
         """T1.1: Làm sạch tiền tố zoom CDN Kenh14."""
@@ -97,10 +97,10 @@ class TestRssScraperEdgeCases(unittest.TestCase):
         result = extract_thumbnail_url(entry, summary)
         self.assertEqual(result, "")
 
-    def test_extract_thumbnail_insecure_schemes(self):
-        """T2.6: Từ chối các URL không an toàn như javascript hoặc data:image."""
+    def test_extract_thumbnail_non_http_schemes(self):
+        """T2.6: Bỏ qua các đường dẫn ảnh không dùng giao thức http hoặc https."""
         entry = {}
-        summary = '<img src="javascript:alert(1)" /><img src="data:image/png;base64,iVBORw0KGgoAAA..." />'
+        summary = '<img src="ftp://example.com/pic.jpg" /><img src="data:image/png;base64,iVBORw0KGgoAAA..." />'
         result = extract_thumbnail_url(entry, summary)
         self.assertEqual(result, "")
 
@@ -124,12 +124,12 @@ class TestRssScraperEdgeCases(unittest.TestCase):
             self.assertIsInstance(item["published_at"], str)
             self.assertIsInstance(item["source"], str)
             self.assertIsInstance(item["topic_category"], int)
-            self.assertIn(item["topic_category"], [0, 1])
+            self.assertIn(item["topic_category"], [0, 1, 2, 3])
             self.assertEqual(item["topic_name"], "CongNghe")
 
 
 class TestTrendExtractorEdgeCases(unittest.TestCase):
-    """Kiểm thử các ca biên của module trend_extractor.py."""
+    """Kiểm thử các ca biên của module src/nlp/trends.py."""
 
     def test_extract_trending_topics_empty_feed(self):
         """T4.1: Danh sách bài báo rỗng trả về cấu trúc mặc định."""
@@ -196,8 +196,8 @@ class TestTrendExtractorEdgeCases(unittest.TestCase):
         """T5.2: Sắc thái tiêu cực vượt trội (>30%)."""
         articles = [
             {
-                "title": "Cảnh báo khẩn cấp đường dây lừa đảo trực tuyến tinh vi",
-                "summary": "Công an đã bắt giữ nhóm đối tượng, vụ bê bối gây khủng hoảng và tai nạn nghiêm trọng."
+                "title": "Cảnh báo sự cố hệ thống sập mạng và lỗi phần mềm nghiêm trọng",
+                "summary": "Nhiều người dùng thất vọng, bức xúc và chỉ trích vì khủng hoảng dịch vụ kéo dài."
             }
         ]
         result = extract_trending_topics(articles)

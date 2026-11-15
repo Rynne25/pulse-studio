@@ -8,7 +8,7 @@
    - 4 chuyên mục RSS (`RSS_CONFIG`): `CongNghe` (GenK), `GiaiTri` (Kenh14), `KinhDoanh` (VnExpress), `DoiSong` (Tuổi Trẻ), tự động chuẩn hóa URL ảnh phân giải cao.
    - `extract_trending_topics`: TF-IDF n-gram (1, 3), danh sách từ dừng tiếng Việt, tách cụm từ ghép & từ viết tắt, phân tích tỷ lệ sắc thái cộng đồng (tổng 100%).
 2. **M2 – AI Post Generator** (`src/ai/generator.py`)
-   - Sử dụng duy nhất mô hình Gemini 3.8 Flash qua Router (`ROUTER_BASE_URL`, mặc định `http://127.0.0.1:20128/v1`).
+   - Sử dụng duy nhất mô hình Gemini 3.8 Flash qua API chuẩn hóa (`ROUTER_BASE_URL`).
    - `generate_social_post(title, summary, platform, style)`: Facebook (~90–220 từ) và Threads (~35–85 từ).
    - `refine_post(original_post, feedback_checklist, platform, title, summary)`: tối ưu dựa trên lỗi từ bộ đánh giá.
    - `self_healing_json_parser` tự sửa lỗi định dạng JSON/Markdown từ LLM (báo lỗi trực tiếp nếu mất kết nối Gateway).

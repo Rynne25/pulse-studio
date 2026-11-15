@@ -1,5 +1,5 @@
 """
-THE PULSE STUDIO - HỆ THỐNG DESIGN TOKENS & CSS MICRO-INTERACTIONS
+HỆ THỐNG DESIGN TOKENS & CSS GIAO DIỆN
 - Phong cách Swiss Bento Light (#F8FAFC canvas, #FFFFFF thẻ nổi, #4F46E5 Electric Indigo, #10B981 Emerald)
 - Typography: Space Grotesk (Tiêu đề) + Plus Jakarta Sans (Nội dung) + JetBrains Mono (Số liệu)
 """

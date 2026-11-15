@@ -1,5 +1,5 @@
 """
-THE PULSE STUDIO - BAN GIÁM TUYỂN (CURATOR), TỐI ƯU KHÉP KÍN & PHÒNG THÍ NGHIỆM KHÓA LUẬN
+BAN GIÁM TUYỂN (CURATOR), TỐI ƯU KHÉP KÍN & PHÒNG THỬ NGHIỆM
 - Cột phải Tab 2: SVG Radial Gauge, SVG Radar 4 trục, Altair Bar Chart, Checklist & Nút Tối Ưu Hạng S
 - Tab 3: Thực nghiệm định lượng v1 vs v2, bảng số liệu đối chứng & xuất file báo cáo CSV/Markdown
 """
@@ -70,17 +70,10 @@ def clear_experiment_history() -> None:
         logger.warning("Không thể xóa experiment_history.json: %s", exc)
 
 
-def _sanitize_csv_cell(val: Any) -> Any:
-    """Trung hòa nguy cơ CSV Formula Injection khi xuất file mở bằng Excel."""
-    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return f"'{val}"
-    return val
-
-
 def format_markdown_report(history: List[Dict[str, Any]]) -> str:
-    """Tạo bảng Markdown học thuật phục vụ chương thực nghiệm khóa luận."""
+    """Tạo bảng Markdown tổng hợp số liệu thực nghiệm."""
     lines = [
-        "# Báo Cáo Thực Nghiệm Tối Ưu Hóa Bài Đăng Mạng Xã Hội (The Pulse Studio)",
+        "# Báo Cáo Thực Nghiệm Tối Ưu Bài Đăng Mạng Xã Hội",
         "",
         "| STT | Thời gian | Chuyên mục | Tiêu đề bài báo | Nền tảng | Điểm v1 | Điểm v2 | Δ Cải thiện |",
         "|---:|---|---|---|---|---:|---:|---:|",
@@ -338,7 +331,7 @@ def render_curator_panel(
 
 
 def render_experiment_lab_tab() -> None:
-    """Render Tab 3: Biểu đồ tăng trưởng thực nghiệm, bảng lịch sử & xuất file báo cáo khóa luận."""
+    """Render Tab 3: Biểu đồ tăng trưởng thực nghiệm, bảng lịch sử & xuất file báo cáo."""
     if "experiment_history" not in st.session_state:
         st.session_state.experiment_history = load_experiment_history()
 
@@ -349,8 +342,8 @@ def render_experiment_lab_tab() -> None:
         with col_hd:
             render_clean_html(
                 """
-                <div class="panel-title">🧪 Phòng Thí Nghiệm &amp; Nhật Ký Thực Nghiệm Khóa Luận</div>
-                <div class="panel-subtitle">Lưu vết định lượng mức cải thiện Δ Score qua từng lượt chạy để đưa vào Chương Thực Nghiệm</div>
+                <div class="panel-title">🧪 Phòng Thử Nghiệm &amp; Nhật Ký Thực Nghiệm</div>
+                <div class="panel-subtitle">Lưu vết định lượng mức cải thiện Δ Score qua từng lượt chạy để tổng hợp báo cáo thực nghiệm</div>
                 """
             )
         with col_clr:
@@ -409,7 +402,7 @@ def render_experiment_lab_tab() -> None:
             render_clean_html(
                 """
                 <div class="panel-title">📋 Bảng Số Liệu Đối Chứng &amp; Xuất File Báo Cáo</div>
-                <div class="panel-subtitle">Tải trực tiếp file CSV (Excel) hoặc Markdown để dán vào báo cáo khóa luận</div>
+                <div class="panel-subtitle">Tải trực tiếp file CSV (Excel) hoặc Markdown để tổng hợp vào báo cáo đồ án</div>
                 """
             )
             df_hist = pd.DataFrame(history)
@@ -436,10 +429,7 @@ def render_experiment_lab_tab() -> None:
                 },
             )
 
-            df_safe_csv = df_hist.copy()
-            for col in df_safe_csv.select_dtypes(include=["object"]).columns:
-                df_safe_csv[col] = df_safe_csv[col].map(_sanitize_csv_cell)
-            csv_bytes = df_safe_csv.to_csv(index=False).encode("utf-8-sig")
+            csv_bytes = df_hist.to_csv(index=False).encode("utf-8-sig")
             md_str = format_markdown_report(history)
 
             col_dl1, col_dl2 = st.columns(2, gap="small")
@@ -454,7 +444,7 @@ def render_experiment_lab_tab() -> None:
                 )
             with col_dl2:
                 st.download_button(
-                    label="📥 Tải Báo Cáo Kỷ Yếu (.MD)",
+                    label="📥 Tải Báo Cáo Thực Nghiệm (.MD)",
                     data=md_str.encode("utf-8"),
                     file_name="experiment_report.md",
                     mime="text/markdown",

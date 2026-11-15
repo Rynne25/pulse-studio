@@ -30,3 +30,13 @@ dist/
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Test & coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Temporary & Word lock files
+~$*
+*.tmp
+

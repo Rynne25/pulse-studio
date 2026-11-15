@@ -1,5 +1,5 @@
 """
-THE PULSE STUDIO - MASTHEAD HEADER, STEPPER & 4 KPI BENTO CARDS
+PHẦN ĐẦU TRANG (MASTHEAD HEADER), STEPPER & 4 THẺ KPI TỔNG QUAN
 - Đèn tín hiệu LIVE nhấp nháy & Thanh tiến trình 3 bước động
 - Popover công thức toán học (TF-IDF, Cosine Similarity, Weighted Score)
 - Hàng 4 KPI Bento Cards đồng bộ trạng thái thời gian thực
@@ -31,16 +31,16 @@ def render_studio_header(has_draft: bool = False, has_refined: bool = False) -> 
                 <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
                     <span class="live-badge"><span class="live-dot"></span> LIVE · 4 TÒA SOẠN</span>
                     <span style="font-size:0.78rem;font-weight:600;letter-spacing:0.05em;color:#64748B;text-transform:uppercase;">
-                        ĐỒ ÁN TỐT NGHIỆP · {formatted_date}
+                        ĐỒ ÁN MÔN HỌC · KHOA HỌC DỮ LIỆU · {formatted_date}
                     </span>
                 </div>
                 <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
                     <div>
-                        <h1 style="font-family:'Space Grotesk',sans-serif;font-size:2rem;font-weight:700;letter-spacing:-0.03em;color:#0F172A;margin:0;line-height:1.12;">
-                            The Pulse Studio
+                        <h1 style="font-family:'Space Grotesk',sans-serif;font-size:1.68rem;font-weight:700;letter-spacing:-0.025em;color:#0F172A;margin:0;line-height:1.18;">
+                            Hệ Thống Phân Tích Xu Hướng &amp; Tối Ưu Bài Đăng AI
                         </h1>
                         <div style="font-size:0.86rem;color:#475569;margin-top:0.2rem;">
-                            Phân tích xu hướng mạng xã hội &amp; tối ưu hóa bài đăng AI tạo sinh (Gemini 3.8 Flash)
+                            Khai phá chủ đề báo chí bằng TF-IDF N-grams &amp; tối ưu nội dung đa nền tảng với Gemini 3.8 Flash
                         </div>
                     </div>
                     <div class="stepper-bar">

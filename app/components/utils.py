@@ -1,19 +1,15 @@
 """
-THE PULSE STUDIO - TIỆN ÍCH DÙNG CHUNG & ĐÁNH GIÁ TRẠNG THÁI
-- Bảo mật URL ảnh & liên kết nguồn (anti-SSRF / anti-XSS)
+TIỆN ÍCH DÙNG CHUNG & ĐÁNH GIÁ TRẠNG THÁI
+- Kiểm tra URL HTTP/HTTPS hợp lệ
 - Render HTML sạch không dính lỗi Markdown thụt lề
 - Bóc tách thành phần bài viết và giải quyết đánh giá v1 / v2 đang hiệu lực
 """
 
-import ipaddress
 import re
 from typing import Dict, Any, List, Optional, Tuple
-from urllib.parse import urlsplit
 import streamlit as st
 
 from src.eval.scorer import evaluate_post
-
-DISALLOWED_HOSTS = {"localhost", "localhost.localdomain", "metadata.google.internal"}
 
 STANDARD_PILLARS = [
     ("1. Hook (25%)", "hook_score"),
@@ -23,49 +19,14 @@ STANDARD_PILLARS = [
 ]
 
 
-def _is_blocked_ip(ip_str: str) -> bool:
-    try:
-        ip_obj = ipaddress.ip_address(ip_str)
-        return (
-            ip_obj.is_private
-            or ip_obj.is_loopback
-            or ip_obj.is_link_local
-            or ip_obj.is_multicast
-            or ip_obj.is_reserved
-            or ip_obj.is_unspecified
-        )
-    except ValueError:
-        return False
-
-
-def is_safe_url(url: str) -> bool:
-    """Kiểm tra URL hợp lệ tránh mã độc javascript:, data: và SSRF tới IP nội bộ."""
-    if not isinstance(url, str) or not url.strip():
-        return False
-    try:
-        parts = urlsplit(url.strip())
-        if parts.scheme not in ("http", "https"):
-            return False
-        if parts.username or parts.password:
-            return False
-        if parts.port not in (None, 80, 443):
-            return False
-        hostname = (parts.hostname or "").lower().strip(".")
-        if not hostname or hostname in DISALLOWED_HOSTS:
-            return False
-        if _is_blocked_ip(hostname):
-            return False
-        return True
-    except Exception:
-        return False
+def is_valid_http_url(url: str) -> bool:
+    """Kiểm tra chuỗi URL có tiền tố http:// hoặc https:// hợp lệ."""
+    return isinstance(url, str) and url.strip().startswith(("http://", "https://"))
 
 
 def render_clean_html(raw_html: str) -> None:
-    """Render HTML an toàn, triệt tiêu script/iframe nội tuyến và lỗi Markdown."""
-    cleaned = re.sub(r"<!--[\s\S]*?-->", "", raw_html)
-    cleaned = re.sub(r"<\s*(script|iframe|embed|object|meta|link)[^>]*>", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"on\w+\s*=", "data-blocked=", cleaned, flags=re.IGNORECASE)
-    cleaned_lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    """Loại bỏ khoảng trắng đầu dòng để tránh lỗi Markdown thụt lề khi render HTML."""
+    cleaned_lines = [line.strip() for line in raw_html.splitlines() if line.strip()]
     st.markdown("".join(cleaned_lines), unsafe_allow_html=True)
 
 

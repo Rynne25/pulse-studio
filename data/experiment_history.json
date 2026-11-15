@@ -1,38 +1,47 @@
 [
   {
-    "timestamp": "2026-11-12 12:20:15",
+    "timestamp": "2026-11-13 12:37:42",
     "topic": "CongNghe",
-    "article_title": "Trí tuệ nhân tạo tạo sinh bùng nổ tại Việt Nam: 78% doanh ng",
+    "article_title": "Cùng là laptop Dell, vì sao có máy được bảo hành tận nơi, có",
     "platform": "facebook",
-    "score_v1": 96.9,
+    "score_v1": 92.1,
     "score_v2": 100.0,
-    "delta": 3.1
+    "delta": 7.9
   },
   {
-    "timestamp": "2026-11-12 12:27:14",
-    "topic": "CongNghe",
-    "article_title": "Người dùng iPhone nhận cảnh báo khẩn từ Binance: Không cần j",
+    "timestamp": "2026-11-13 12:38:19",
+    "topic": "GiaiTri",
+    "article_title": "Lần đầu gặp gỡ của Đàm Thu Trang và Cường Đô La",
     "platform": "facebook",
-    "score_v1": 85.8,
-    "score_v2": 90.8,
-    "delta": 5.0
+    "score_v1": 89.5,
+    "score_v2": 89.5,
+    "delta": 0.0
   },
   {
-    "timestamp": "2026-11-12 12:27:39",
-    "topic": "CongNghe",
-    "article_title": "Người dùng iPhone nhận cảnh báo khẩn từ Binance: Không cần j",
+    "timestamp": "2026-11-13 12:38:48",
+    "topic": "KinhDoanh",
+    "article_title": "Công ty ông Trần Bá Dương chốt đơn xuất khẩu chuối gần nửa t",
     "platform": "facebook",
-    "score_v1": 85.8,
-    "score_v2": 94.7,
-    "delta": 8.9
+    "score_v1": 85.5,
+    "score_v2": 93.0,
+    "delta": 7.5
   },
   {
-    "timestamp": "2026-11-12 12:29:32",
+    "timestamp": "2026-11-13 12:39:18",
+    "topic": "DoiSong",
+    "article_title": "Hơn 1.400 nhân viên Diana Unicharm chạy bộ trực tuyến gây qu",
+    "platform": "threads",
+    "score_v1": 88.9,
+    "score_v2": 100.0,
+    "delta": 11.1
+  },
+  {
+    "timestamp": "2026-11-13 12:39:39",
     "topic": "CongNghe",
-    "article_title": "Người dùng iPhone nhận cảnh báo khẩn từ Binance: Không cần j",
-    "platform": "facebook",
-    "score_v1": 94.9,
-    "score_v2": 97.7,
-    "delta": 2.8
+    "article_title": "Cách tích hợp giấy khai sinh vào ứng dụng VNeID nhanh chóng,",
+    "platform": "threads",
+    "score_v1": 74.4,
+    "score_v2": 100.0,
+    "delta": 25.6
   }
 ]

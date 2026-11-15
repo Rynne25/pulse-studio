@@ -1,5 +1,5 @@
 """
-THE PULSE STUDIO - TAB 1 (RADAR XU HƯỚNG) & CỘT TRÁI TAB 2 (XƯỞNG BIÊN TẬP BÀI ĐĂNG)
+TAB 1 (RADAR XU HƯỚNG) & CỘT TRÁI TAB 2 (XƯỞNG BIÊN TẬP BÀI ĐĂNG)
 - Tab 1: Radar RSS 4 chuyên mục báo chí, biểu đồ Top từ khóa TF-IDF, Donut sắc thái & thẻ tin gốc
 - Cột trái Tab 2: Cấu hình nền tảng Facebook/Threads, AI biên tập Gemini 3.8 Flash & Live Social Preview Card
 """
@@ -19,7 +19,7 @@ from src.rss.scraper import fetch_trending_news, RSS_CONFIG
 from src.nlp.trends import extract_trending_topics
 from src.ai.generator import generate_social_post
 from src.eval.scorer import evaluate_post
-from app.components.utils import is_safe_url, render_clean_html
+from app.components.utils import is_valid_http_url, render_clean_html
 from app.components.charts import (
     build_keywords_bar_chart,
     build_sentiment_donut_chart,
@@ -57,8 +57,6 @@ def init_studio_state() -> None:
         st.session_state.social_platform = "facebook"
     if "social_style" not in st.session_state:
         st.session_state.social_style = "trend"
-    if "experiment_history" not in st.session_state:
-        st.session_state.experiment_history = []
 
 
 def get_current_trend_context() -> Tuple[str, List[Dict[str, Any]], Dict[str, Any], Optional[Dict[str, Any]]]:
@@ -193,7 +191,7 @@ def render_trend_radar_tab(
                 "STT": i + 1,
                 "Nguồn": str(a.get("source", "")),
                 "Tiêu đề tin tức": str(a.get("title", "")),
-                "Ảnh": "✅ Có ảnh" if is_safe_url(str(a.get("thumbnail_url", ""))) else "—",
+                "Ảnh": "✅ Có ảnh" if is_valid_http_url(str(a.get("thumbnail_url", ""))) else "—",
                 "Thời gian": str(a.get("published_at", ""))[:22],
             }
             for i, a in enumerate(articles)
@@ -222,11 +220,11 @@ def render_trend_radar_tab(
         title_text = html.escape(str(selected_article.get("title", "")))
         summary_text = html.escape(str(selected_article.get("summary", "")).strip())
         article_url = selected_article.get("link") or "#"
-        safe_url = html.escape(article_url, quote=True) if is_safe_url(article_url) else "#"
+        safe_url = html.escape(article_url, quote=True) if is_valid_http_url(article_url) else "#"
         safe_source = html.escape(str(selected_article.get("source", "Tòa soạn")))
         safe_time = html.escape(str(selected_article.get("published_at", "Mới cập nhật")))
         thumb_url = selected_article.get("thumbnail_url") or ""
-        safe_thumb = html.escape(thumb_url, quote=True) if is_safe_url(thumb_url) else ""
+        safe_thumb = html.escape(thumb_url, quote=True) if is_valid_http_url(thumb_url) else ""
 
         thumb_html = (
             f'<img src="{safe_thumb}" class="article-quote-thumb" alt="Thumbnail" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';" />'
@@ -280,7 +278,7 @@ def _render_interactive_social_preview(
         else ""
     )
 
-    safe_thumb = html.escape(thumb_url, quote=True) if is_safe_url(thumb_url) else ""
+    safe_thumb = html.escape(thumb_url, quote=True) if is_valid_http_url(thumb_url) else ""
     media_html = (
         f'<div class="media-wrap"><img src="{safe_thumb}" class="media-img" alt="Post media" referrerpolicy="no-referrer" onload="syncHeight()" onerror="this.parentElement.style.display=\'none\';syncHeight();" /></div>'
         if safe_thumb
@@ -296,7 +294,7 @@ def _render_interactive_social_preview(
 
     is_fb = platform == "facebook"
     avatar_bg = "linear-gradient(135deg, #1877F2, #0C53B7)" if is_fb else "#0F172A"
-    sub_meta = "Vừa xong · 🌐 Công khai" if is_fb else "@thepulsestudio · Vừa xong"
+    sub_meta = "Vừa xong · 🌐 Công khai" if is_fb else "@tintuc_xuhuong · Vừa xong"
     card_border = "#CBD5E1" if is_fb else "#334155"
     plat_pill = "Facebook Feed" if is_fb else "Threads Post"
 
@@ -387,9 +385,9 @@ def _render_interactive_social_preview(
             <div class="preview-card" id="card">
                 <div class="header">
                     <div class="author-row">
-                        <div class="avatar">PS</div>
+                        <div class="avatar">AI</div>
                         <div>
-                            <div class="name">The Pulse Studio</div>
+                            <div class="name">Trang Tin Xu Hướng</div>
                             <div class="meta">{html.escape(sub_meta)}</div>
                         </div>
                     </div>
@@ -482,7 +480,7 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
     with st.container(border=True):
         render_clean_html(
             """
-            <div class="panel-title">✍️ Xưởng Biên Tập Bài Đăng (AI Social Atelier)</div>
+            <div class="panel-title">✍️ Xưởng Biên Tập Bài Đăng AI</div>
             <div class="panel-subtitle">Chọn nền tảng xuất bản, biên soạn tự động từ Gemini 3.8 Flash và kiểm soát dung lượng trực quan</div>
             """
         )
