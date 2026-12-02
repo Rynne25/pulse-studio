@@ -23,8 +23,8 @@ from src.ai.generator import generate_social_post
 from src.eval.scorer import evaluate_post
 from app.components.utils import is_valid_http_url, render_clean_html
 from app.components.charts import (
-    build_keywords_bar_chart,
-    build_sentiment_donut_chart,
+    build_keywords_bi_html,
+    build_sentiment_bi_html,
 )
 
 TOPIC_DISPLAY_NAMES = {
@@ -163,11 +163,11 @@ def render_trend_radar_tab(
             render_clean_html(
                 """
                 <div class="panel-title">🔥 Top Từ Khóa Xu Hướng (TF-IDF N-grams)</div>
-                <div class="panel-subtitle">Xếp hạng cụm từ ghép tiếng Việt có tần suất xuất hiện và độ bám tin vượt trội</div>
+                <div class="panel-subtitle">Xếp hạng cụm từ ghép tiếng Việt nổi bật — rê chuột để xem chi tiết trọng số</div>
                 """
             )
             if keywords:
-                st.altair_chart(build_keywords_bar_chart(keywords), width="stretch")
+                components.html(build_keywords_bi_html(keywords), height=286, scrolling=False)
             else:
                 st.info("Chưa trích xuất được từ khóa nổi bật từ danh sách bài hiện tại.")
 
@@ -178,7 +178,7 @@ def render_trend_radar_tab(
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">
                     <div>
                         <div class="panel-title">🎭 Phân Bố Sắc Thái Dư Luận</div>
-                        <div class="panel-subtitle">Định lượng tỷ lệ cảm xúc qua từ điển chuyên dụng</div>
+                        <div class="panel-subtitle">Định lượng cảm xúc — rê chuột vào biểu đồ hoặc thẻ bên dưới</div>
                     </div>
                     <span style="background:#EEF2FF;color:#4338CA;font-size:0.72rem;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid #C7D2FE;">
                         {html.escape(str(overall_tone))}
@@ -186,29 +186,7 @@ def render_trend_radar_tab(
                 </div>
                 """
             )
-            st.altair_chart(build_sentiment_donut_chart(sentiment), width="stretch")
-
-            pos_pct = round(float(sentiment.get("positive", 50.0)), 1)
-            neu_pct = round(float(sentiment.get("neutral", 40.0)), 1)
-            neg_pct = round(float(sentiment.get("negative", 10.0)), 1)
-            render_clean_html(
-                f"""
-                <div class="sentiment-pills-row">
-                    <div class="sentiment-pill" style="border-color:#A7F3D0;">
-                        <div class="sentiment-pill-val" style="color:#059669;">{pos_pct}%</div>
-                        <div class="sentiment-pill-lbl">Tích cực</div>
-                    </div>
-                    <div class="sentiment-pill" style="border-color:#FDE68A;">
-                        <div class="sentiment-pill-val" style="color:#D97706;">{neu_pct}%</div>
-                        <div class="sentiment-pill-lbl">Trung tính</div>
-                    </div>
-                    <div class="sentiment-pill" style="border-color:#FECDD3;">
-                        <div class="sentiment-pill-val" style="color:#E11D48;">{neg_pct}%</div>
-                        <div class="sentiment-pill-lbl">Tiêu cực</div>
-                    </div>
-                </div>
-                """
-            )
+            components.html(build_sentiment_bi_html(sentiment), height=286, scrolling=False)
 
     with st.container(border=True):
         render_clean_html(
@@ -221,7 +199,7 @@ def render_trend_radar_tab(
         with col_feed:
             feed_rows = [
                 {
-                    "#": i + 1,
+                    "#": f"{i + 1:02d}",
                     "Tiêu đề tin tức": str(a.get("title", "")),
                     "Cập nhật": _format_vn_time(str(a.get("published_at", ""))),
                 }
@@ -240,9 +218,9 @@ def render_trend_radar_tab(
                 on_select="rerun",
                 key=table_key,
                 column_config={
-                    "#": st.column_config.NumberColumn("#", width="small"),
+                    "#": st.column_config.TextColumn("#", width=42),
                     "Tiêu đề tin tức": st.column_config.TextColumn("Tiêu đề tin tức", width="large"),
-                    "Cập nhật": st.column_config.TextColumn("Cập nhật", width="small"),
+                    "Cập nhật": st.column_config.TextColumn("Cập nhật", width=98),
                 },
             )
             sel_rows = getattr(getattr(table_event, "selection", None), "rows", []) or []
@@ -442,8 +420,8 @@ def _render_interactive_social_preview(
                 {extra_tags_html}
                 {media_html}
                 <div class="actions">
-                    <button class="act-btn" id="btnLike" onclick="toggleLike()">👍 Thích (<span id="likeCnt">128</span>)</button>
-                    <button class="act-btn" onclick="pingAction(this, '💬 24 Bình luận')">💬 Bình luận (24)</button>
+                    <button class="act-btn" id="btnLike" onclick="toggleLike()">👍 Thích</button>
+                    <button class="act-btn" onclick="pingAction(this, '💬 Bình luận')">💬 Bình luận</button>
                     <button class="act-btn" onclick="pingAction(this, '↗️ Đã chia sẻ')">↗️ Chia sẻ</button>
                 </div>
             </div>
@@ -479,9 +457,8 @@ def _render_interactive_social_preview(
             function toggleLike() {{
                 liked = !liked;
                 const btn = document.getElementById('btnLike');
-                const cnt = document.getElementById('likeCnt');
                 btn.classList.toggle('liked', liked);
-                cnt.textContent = liked ? '129' : '128';
+                btn.textContent = liked ? '👍 Đã thích' : '👍 Thích';
             }}
             function pingAction(btn, label) {{
                 const orig = btn.innerText;

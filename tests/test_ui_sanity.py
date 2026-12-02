@@ -71,7 +71,9 @@ def test_components_import():
 def test_charts_build_valid_specs():
     from app.components.charts import (
         build_keywords_bar_chart,
+        build_keywords_bi_html,
         build_sentiment_donut_chart,
+        build_sentiment_bi_html,
         build_radial_gauge_html,
         build_radar_svg_html,
         build_four_pillars_html,
@@ -82,8 +84,14 @@ def test_charts_build_valid_specs():
     kw_chart = build_keywords_bar_chart([("ai", 24.5), ("congnghe", 18.2)])
     assert kw_chart is not None and kw_chart.to_dict() is not None
 
+    kw_bi = build_keywords_bi_html([("công nghệ", 13.2), ("việt nam", 10.3)])
+    assert "DATA" in kw_bi and "13.2" in kw_bi
+
     donut = build_sentiment_donut_chart({"positive": 60.0, "neutral": 30.0, "negative": 10.0})
     assert donut is not None and donut.to_dict() is not None
+
+    senti_bi = build_sentiment_bi_html({"positive": 60.0, "neutral": 30.0, "negative": 10.0})
+    assert "SLICES" in senti_bi and "60.0" in senti_bi
 
     gauge_html = build_radial_gauge_html(88.5, "S", "SIÊU TIỀM NĂNG", "#10B981", "v2 · ĐÃ TỐI ƯU")
     assert "88.5" in gauge_html and "HẠNG S" in gauge_html

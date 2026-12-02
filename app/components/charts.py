@@ -9,6 +9,7 @@ HỆ THỐNG BIỂU ĐỒ TRỰC QUAN (ALTAIR & SVG)
 """
 
 import html
+import json
 import math
 from typing import Dict, List, Optional, Tuple, Any
 import pandas as pd
@@ -495,3 +496,410 @@ def build_experiment_trend_altair(history: List[Dict[str, Any]]) -> alt.LayerCha
         .configure(background="transparent")
         .configure_view(strokeWidth=0)
     )
+
+
+def build_keywords_bi_html(keywords: List[Tuple[str, float]]) -> str:
+    """Biểu đồ xếp hạng Top Từ Khóa TF-IDF chuẩn Dashboard BI (không cắt chữ, hiệu ứng trượt theo tầng & count-up)."""
+    items = [
+        {"rank": idx, "kw": str(kw), "val": round(float(val), 1)}
+        for idx, (kw, val) in enumerate(keywords[:8], start=1)
+    ]
+    max_val = max((it["val"] for it in items), default=15.0)
+    scale_max = max(12.0, max_val * 1.12)
+    payload_json = json.dumps(items, ensure_ascii=True).replace("<", "\\u003c").replace(">", "\\u003e")
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap');
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body {{
+    background: transparent;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #0F172A;
+    overflow: hidden;
+  }}
+  .wrap {{
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 4px 2px 2px 2px;
+    position: relative;
+  }}
+  .row {{
+    display: grid;
+    grid-template-columns: 32px minmax(118px, 162px) 1fr 50px;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 7px;
+    border-radius: 9px;
+    transition: background-color 0.18s ease, transform 0.18s ease;
+    cursor: default;
+  }}
+  .row:hover {{
+    background: #F8FAFC;
+    transform: translateX(2px);
+  }}
+  .badge {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-align: center;
+    padding: 2px 0;
+    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    background: #F8FAFC;
+    color: #475569;
+  }}
+  .badge.r1 {{ background: #FEF3C7; color: #B45309; border-color: #FDE68A; }}
+  .badge.r2 {{ background: #F1F5F9; color: #334155; border-color: #CBD5E1; }}
+  .badge.r3 {{ background: #FFEDD5; color: #C2410C; border-color: #FDBA74; }}
+  .kw {{
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #1E293B;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .track {{
+    position: relative;
+    height: 11px;
+    background: #F1F5F9;
+    border-radius: 999px;
+    overflow: hidden;
+  }}
+  .fill {{
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #818CF8 0%, #4F46E5 100%);
+    transition: width 0.72s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+  }}
+  .row.top .fill {{
+    background: linear-gradient(90deg, #6366F1 0%, #4338CA 100%);
+  }}
+  .row:hover .fill {{
+    filter: brightness(1.08);
+    box-shadow: 0 0 10px rgba(79, 70, 229, 0.32);
+  }}
+  .val {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #312E81;
+    text-align: right;
+  }}
+  .axis-note {{
+    margin-top: 3px;
+    padding: 0 8px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: #94A3B8;
+  }}
+  .tip {{
+    position: fixed;
+    pointer-events: none;
+    background: rgba(15, 23, 42, 0.94);
+    color: #FFFFFF;
+    font-size: 11.5px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    z-index: 20;
+    white-space: nowrap;
+  }}
+  .tip.show {{ opacity: 1; transform: translateY(0); }}
+</style>
+</head>
+<body>
+  <div class="wrap" id="list"></div>
+  <div class="axis-note">
+    <span>Xếp hạng cụm từ khóa nổi bật</span>
+    <span>Đơn vị: Trọng số TF-IDF (%)</span>
+  </div>
+  <div class="tip" id="tip"></div>
+  <script>
+    const DATA = {payload_json};
+    const SCALE_MAX = {scale_max:.2f};
+    const list = document.getElementById('list');
+    const tip = document.getElementById('tip');
+
+    DATA.forEach((item, idx) => {{
+      const row = document.createElement('div');
+      row.className = 'row' + (item.rank === 1 ? ' top' : '');
+      const bCls = item.rank <= 3 ? 'badge r' + item.rank : 'badge';
+      const pct = Math.max(4, Math.min(100, (item.val / SCALE_MAX) * 100));
+      row.innerHTML =
+        '<span class="' + bCls + '">#' + item.rank + '</span>' +
+        '<span class="kw" title="' + item.kw + '">' + item.kw + '</span>' +
+        '<div class="track"><div class="fill" data-target="' + pct.toFixed(1) + '"></div></div>' +
+        '<span class="val" data-val="' + item.val.toFixed(1) + '">0.0%</span>';
+
+      row.addEventListener('mousemove', (e) => {{
+        tip.innerHTML = '<strong>#' + item.rank + ' · ' + item.kw + '</strong> — TF-IDF: <b>' + item.val.toFixed(1) + '%</b>';
+        tip.style.left = Math.min(window.innerWidth - 220, e.clientX + 12) + 'px';
+        tip.style.top = Math.max(6, e.clientY - 34) + 'px';
+        tip.classList.add('show');
+      }});
+      row.addEventListener('mouseleave', () => tip.classList.remove('show'));
+      list.appendChild(row);
+    }});
+
+    requestAnimationFrame(() => {{
+      const fills = document.querySelectorAll('.fill');
+      const vals = document.querySelectorAll('.val');
+      fills.forEach((el, i) => {{
+        setTimeout(() => {{
+          el.style.width = el.dataset.target + '%';
+        }}, 40 + i * 42);
+      }});
+      const start = performance.now();
+      const dur = 640;
+      function tick(now) {{
+        const t = Math.min(1, (now - start) / dur);
+        const ease = 1 - Math.pow(1 - t, 3);
+        vals.forEach((el) => {{
+          const target = parseFloat(el.dataset.val);
+          el.textContent = (target * ease).toFixed(1) + '%';
+        }});
+        if (t < 1) requestAnimationFrame(tick);
+      }}
+      requestAnimationFrame(tick);
+    }});
+  </script>
+</body>
+</html>"""
+
+
+def build_sentiment_bi_html(sentiment: Dict[str, Any]) -> str:
+    """Biểu đồ Donut sắc thái dư luận chuẩn BI (animation xoay mượt, hover nổi lát cắt & đồng bộ 3 thẻ KPI)."""
+    pos = round(float(sentiment.get("positive", 50.0)), 1)
+    neu = round(float(sentiment.get("neutral", 40.0)), 1)
+    neg = round(float(sentiment.get("negative", 10.0)), 1)
+    slices = [
+        {"key": "pos", "label": "Tích cực", "val": pos, "color": "#10B981", "text": "#059669", "border": "#A7F3D0", "bg": "#ECFDF5"},
+        {"key": "neu", "label": "Trung tính", "val": neu, "color": "#F59E0B", "text": "#D97706", "border": "#FDE68A", "bg": "#FFFBEB"},
+        {"key": "neg", "label": "Tiêu cực", "val": neg, "color": "#F43F5E", "text": "#E11D48", "border": "#FECDD3", "bg": "#FFF1F2"},
+    ]
+    dominant = max(slices, key=lambda s: s["val"])
+    slices_json = json.dumps(slices, ensure_ascii=True)
+    dom_json = json.dumps(dominant, ensure_ascii=True)
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap');
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body {{
+    background: transparent;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #0F172A;
+    overflow: hidden;
+  }}
+  .shell {{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    height: 274px;
+    padding: 4px 2px 2px 2px;
+  }}
+  .donut-wrap {{
+    position: relative;
+    width: 184px;
+    height: 184px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }}
+  svg {{
+    width: 184px;
+    height: 184px;
+    transform: rotate(-90deg);
+    overflow: visible;
+  }}
+  .arc {{
+    fill: none;
+    stroke-width: 24;
+    stroke-linecap: butt;
+    cursor: pointer;
+    transform-origin: 92px 92px;
+    transition: stroke-dasharray 0.85s cubic-bezier(0.22, 1, 0.36, 1), stroke-width 0.22s ease, opacity 0.22s ease, filter 0.22s ease;
+  }}
+  .arc.active {{
+    stroke-width: 29;
+    filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.16));
+  }}
+  .arc.dim {{ opacity: 0.38; }}
+  .center {{
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+  }}
+  .c-val {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.1;
+    transition: color 0.2s ease;
+  }}
+  .c-lbl {{
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #64748B;
+    margin-top: 3px;
+  }}
+  .pills {{
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }}
+  .pill {{
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 8px 6px;
+    text-align: center;
+    cursor: pointer;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  }}
+  .pill:hover, .pill.active {{
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(15, 23, 42, 0.06);
+  }}
+  .p-val {{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+  }}
+  .p-lbl {{
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748B;
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }}
+  .dot {{ width: 7px; height: 7px; border-radius: 50%; display: inline-block; }}
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="donut-wrap">
+      <svg viewBox="0 0 184 184" id="donut">
+        <circle cx="92" cy="92" r="68" fill="none" stroke="#F1F5F9" stroke-width="24" />
+      </svg>
+      <div class="center">
+        <div class="c-val" id="cVal">0.0%</div>
+        <div class="c-lbl" id="cLbl">{dominant['label']}</div>
+      </div>
+    </div>
+    <div class="pills" id="pills"></div>
+  </div>
+  <script>
+    const SLICES = {slices_json};
+    const DOM = {dom_json};
+    const R = 68;
+    const C = 2 * Math.PI * R;
+    const svg = document.getElementById('donut');
+    const pills = document.getElementById('pills');
+    const cVal = document.getElementById('cVal');
+    const cLbl = document.getElementById('cLbl');
+    const total = Math.max(0.01, SLICES.reduce((a, b) => a + b.val, 0));
+
+    let accPct = 0;
+    const arcs = [];
+    const pillEls = [];
+
+    SLICES.forEach((s, idx) => {{
+      const frac = s.val / total;
+      const segLen = Math.max(0, frac * C - 3);
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', '92');
+      circle.setAttribute('cy', '92');
+      circle.setAttribute('r', String(R));
+      circle.setAttribute('stroke', s.color);
+      circle.setAttribute('stroke-dasharray', '0 ' + C.toFixed(2));
+      circle.setAttribute('stroke-dashoffset', '0');
+      circle.style.transform = 'rotate(' + (accPct * 360).toFixed(2) + 'deg)';
+      circle.classList.add('arc');
+      circle.dataset.targetDash = segLen.toFixed(2) + ' ' + C.toFixed(2);
+      svg.appendChild(circle);
+      arcs.push(circle);
+      accPct += frac;
+
+      const pill = document.createElement('div');
+      pill.className = 'pill';
+      pill.style.borderColor = s.border;
+      pill.innerHTML =
+        '<div class="p-val" data-val="' + s.val.toFixed(1) + '" style="color:' + s.text + ';">0.0%</div>' +
+        '<div class="p-lbl"><span class="dot" style="background:' + s.color + ';"></span>' + s.label + '</div>';
+      pills.appendChild(pill);
+      pillEls.push(pill);
+
+      const activate = () => {{
+        arcs.forEach((a, j) => {{
+          a.classList.toggle('active', j === idx);
+          a.classList.toggle('dim', j !== idx);
+        }});
+        pillEls.forEach((p, j) => {{
+          p.classList.toggle('active', j === idx);
+          p.style.background = j === idx ? s.bg : '#F8FAFC';
+        }});
+        cVal.textContent = s.val.toFixed(1) + '%';
+        cVal.style.color = s.text;
+        cLbl.textContent = s.label;
+      }};
+      const reset = () => {{
+        arcs.forEach((a) => {{ a.classList.remove('active', 'dim'); }});
+        pillEls.forEach((p) => {{ p.classList.remove('active'); p.style.background = '#F8FAFC'; }});
+        cVal.textContent = DOM.val.toFixed(1) + '%';
+        cVal.style.color = DOM.text;
+        cLbl.textContent = DOM.label;
+      }};
+      circle.addEventListener('mouseenter', activate);
+      circle.addEventListener('mouseleave', reset);
+      pill.addEventListener('mouseenter', activate);
+      pill.addEventListener('mouseleave', reset);
+    }});
+
+    cVal.style.color = DOM.text;
+    requestAnimationFrame(() => {{
+      arcs.forEach((a, i) => {{
+        setTimeout(() => {{ a.setAttribute('stroke-dasharray', a.dataset.targetDash); }}, 50 + i * 90);
+      }});
+      const start = performance.now();
+      const dur = 680;
+      const pVals = document.querySelectorAll('.p-val');
+      function tick(now) {{
+        const t = Math.min(1, (now - start) / dur);
+        const ease = 1 - Math.pow(1 - t, 3);
+        cVal.textContent = (DOM.val * ease).toFixed(1) + '%';
+        pVals.forEach((el) => {{
+          el.textContent = (parseFloat(el.dataset.val) * ease).toFixed(1) + '%';
+        }});
+        if (t < 1) requestAnimationFrame(tick);
+      }}
+      requestAnimationFrame(tick);
+    }});
+  </script>
+</body>
+</html>"""
