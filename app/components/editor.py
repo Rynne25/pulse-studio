@@ -1,7 +1,7 @@
 """
 TAB 1 (RADAR XU HƯỚNG) & CỘT TRÁI TAB 2 (XƯỞNG BIÊN TẬP BÀI ĐĂNG)
 - Tab 1: Radar RSS 4 chuyên mục báo chí, biểu đồ Top từ khóa TF-IDF, Donut sắc thái & thẻ tin gốc
-- Cột trái Tab 2: Cấu hình nền tảng Facebook/Threads, AI biên tập Gemini 3.8 Flash & Live Social Preview Card
+- Cột trái Tab 2: Cấu hình nền tảng Facebook/Threads, AI biên tập Gemini 4 Hydrogen & Live Social Preview Card
 """
 
 import html
@@ -481,7 +481,7 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
         render_clean_html(
             """
             <div class="panel-title">✍️ Xưởng Biên Tập Bài Đăng AI</div>
-            <div class="panel-subtitle">Chọn nền tảng xuất bản, biên soạn tự động từ Gemini 3.8 Flash và kiểm soát dung lượng trực quan</div>
+            <div class="panel-subtitle">Chọn nền tảng xuất bản, biên soạn tự động từ Gemini 4 Hydrogen và kiểm soát dung lượng trực quan</div>
             """
         )
 
@@ -514,7 +514,7 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
                 st.warning("Vui lòng chọn một bài báo nguồn trước khi tạo bài đăng!")
             else:
                 plat_label = "Facebook" if platform == "facebook" else "Threads"
-                with st.spinner(f"Đang gọi Gemini 3.8 Flash biên soạn bài đăng chuẩn {plat_label}..."):
+                with st.spinner(f"Đang gọi Gemini 4 Hydrogen biên soạn bài đăng chuẩn {plat_label}..."):
                     try:
                         title = selected_article.get("title", "")
                         summary = selected_article.get("summary", "")

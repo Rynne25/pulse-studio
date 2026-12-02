@@ -32,15 +32,15 @@ def _patched(raw: str):
     return patch.multiple(
         generator,
         detect_router_base_url=lambda: "http://127.0.0.1:20128/v1",
-        execute_chat_completion=lambda *a, **k: (raw, "ag/gemini-3.8-flash-medium"),
+        execute_chat_completion=lambda *a, **k: (raw, "ag/gemini-4-hydrogen-medium"),
     )
 
 
 class TestModelCandidates:
-    def test_only_gemini_38_flash(self):
+    def test_only_gemini_4_hydrogen(self):
         models = resolve_model_candidates()
         assert models
-        assert all("gemini-3.8-flash" in m for m in models)
+        assert all("gemini-4-hydrogen" in m for m in models)
         assert not any("argon" in m or m == "agy" for m in models)
 
 

@@ -203,7 +203,7 @@ def render_curator_panel(
             """
             <div style="margin-top:1rem;margin-bottom:0.45rem;">
                 <div class="panel-title">⚡ Vòng Lặp Phản Hồi &amp; Tối Ưu Khép Kín</div>
-                <div class="panel-subtitle">Hệ thống tự động phát hiện khuyến nghị và yêu cầu Gemini 3.8 Flash viết lại đạt Hạng S</div>
+                <div class="panel-subtitle">Hệ thống tự động phát hiện khuyến nghị và yêu cầu Gemini 4 Hydrogen viết lại đạt Hạng S</div>
             </div>
             """
         )
@@ -228,7 +228,7 @@ def render_curator_panel(
             if not clean_content:
                 st.warning("Vui lòng soạn hoặc nhập nội dung bài viết trước khi tối ưu hóa!")
             else:
-                with st.spinner("Đang chạy vòng lặp phản hồi khép kín cùng Gemini 3.8 Flash để nâng cấp bài đăng..."):
+                with st.spinner("Đang chạy vòng lặp phản hồi khép kín cùng Gemini 4 Hydrogen để nâng cấp bài đăng..."):
                     try:
                         baseline_eval = v1_eval if v1_eval else active_eval
                         if not v1_eval:

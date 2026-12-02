@@ -108,7 +108,7 @@ def main() -> None:
                 © 2026 <strong style="color: #0F172A;">Hệ Thống Phân Tích Xu Hướng &amp; Tối Ưu Bài Đăng AI</strong> · Đồ án Môn học Khoa học Dữ liệu.
             </div>
             <div style="display: flex; gap: 1.25rem; flex-wrap: wrap;">
-                <span>AI Biên Tập: <strong style="color: #4F46E5;">Gemini 3.8 Flash</strong></span>
+                <span>AI Biên Tập: <strong style="color: #4F46E5;">Gemini 4 Hydrogen</strong></span>
                 <span>Nền Tảng: <strong style="color: #0F172A;">Facebook & Threads / X</strong></span>
                 <span>Thuật Toán: <strong style="color: #0F172A;">TF-IDF N-grams & Cosine NLP</strong></span>
                 <span>Kiến Trúc: <strong style="color: #0F172A;">100% Python Thuần</strong></span>

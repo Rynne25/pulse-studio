@@ -1,5 +1,5 @@
 """
-M2: AI Tạo Sinh & Tối Ưu Hóa Bài Đăng Mạng Xã Hội (Facebook & Threads) tích hợp Gemini 3.8 Flash API.
+M2: AI Tạo Sinh & Tối Ưu Hóa Bài Đăng Mạng Xã Hội (Facebook & Threads) tích hợp Gemini 4 Hydrogen API.
 """
 
 import ast
@@ -61,17 +61,19 @@ def _probe_url(url: str, timeout: float = 0.25) -> bool:
 
 
 def detect_router_base_url() -> str:
-    """Tự động phát hiện cổng router hoạt động (.env, 20128, 8045) có module caching."""
+    """Phát hiện endpoint API hoạt động (.env ưu tiên tuyệt đối, fallback localhost hoặc cloud)."""
     global _CACHED_ROUTER_BASE_URL
-    if _CACHED_ROUTER_BASE_URL and _probe_url(_CACHED_ROUTER_BASE_URL, timeout=0.2):
+    env_url = os.getenv("ROUTER_BASE_URL", "").strip()
+    if env_url:
+        _CACHED_ROUTER_BASE_URL = env_url.rstrip("/")
+        return _CACHED_ROUTER_BASE_URL
+    if _CACHED_ROUTER_BASE_URL and _probe_url(_CACHED_ROUTER_BASE_URL, timeout=0.5):
         return _CACHED_ROUTER_BASE_URL
 
-    env_url = os.getenv("ROUTER_BASE_URL", "").strip()
-    candidates = ([env_url] if env_url else []) + [
+    candidates = [
         "http://127.0.0.1:20128/v1",
         "http://localhost:20128/v1",
-        "http://127.0.0.1:8045/v1",
-        "http://localhost:8045/v1",
+        "https://ai-api.rynne.indevs.in/v1",
     ]
     seen = set()
     for raw in candidates:
@@ -79,27 +81,27 @@ def detect_router_base_url() -> str:
         if clean in seen:
             continue
         seen.add(clean)
-        if _probe_url(clean, timeout=0.3):
+        if _probe_url(clean, timeout=0.8):
             _CACHED_ROUTER_BASE_URL = clean
             return clean
 
-    _CACHED_ROUTER_BASE_URL = (env_url or "http://127.0.0.1:20128/v1").rstrip("/")
+    _CACHED_ROUTER_BASE_URL = "https://ai-api.rynne.indevs.in/v1"
     return _CACHED_ROUTER_BASE_URL
 
 
 def resolve_model_candidates() -> List[str]:
-    """Danh sách model Gemini 3.8 Flash ưu tiên."""
-    env_model = os.getenv("ROUTER_MODEL", "ag/gemini-3.8-flash-medium").strip()
+    """Danh sách model Gemini 4 Hydrogen ưu tiên."""
+    env_model = os.getenv("ROUTER_MODEL", "ag/gemini-4-hydrogen-medium").strip()
     raw: List[str] = []
-    if env_model and "gemini-3.8-flash" in env_model:
+    if env_model and "gemini-4-hydrogen" in env_model:
         raw.extend([env_model] if env_model.startswith("ag/") else [f"ag/{env_model}", env_model])
     raw.extend([
-        "ag/gemini-3.8-flash-medium",
-        "ag/gemini-3.8-flash-low",
-        "ag/gemini-3.8-flash-high",
-        "ag/gemini-3.8-flash",
-        "gemini-3.8-flash-medium",
-        "gemini-3.8-flash-low",
+        "ag/gemini-4-hydrogen-medium",
+        "ag/gemini-4-hydrogen-high",
+        "ag/gemini-4-hydrogen-low",
+        "ag/gemini-4-hydrogen",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-hydrogen-low",
     ])
     return list(dict.fromkeys(m for m in raw if m))
 
@@ -218,7 +220,7 @@ def execute_chat_completion(
     api_key: str,
     models: List[str],
     messages: List[Dict[str, str]],
-    timeout: float = 20.0,
+    timeout: float = 35.0,
 ) -> Tuple[str, str]:
     """Thực thi HTTP POST /chat/completions với cơ chế thử lại trên danh sách model Gemini."""
     headers = {
@@ -276,7 +278,7 @@ def generate_social_post(
     platform: str = "facebook",
     style: str = "trend",
 ) -> Dict[str, Any]:
-    """Sinh bài đăng Facebook / Threads qua Gemini 3.8 Flash Router."""
+    """Sinh bài đăng Facebook / Threads qua Gemini 4 Hydrogen API."""
     plat = _norm_platform(platform)
     clean_t = str(title or "").strip()[:300]
     clean_s = str(summary or "").strip()[:2000]

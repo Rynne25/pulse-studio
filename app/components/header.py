@@ -40,7 +40,7 @@ def render_studio_header(has_draft: bool = False, has_refined: bool = False) -> 
                             Hệ Thống Phân Tích Xu Hướng &amp; Tối Ưu Bài Đăng AI
                         </h1>
                         <div style="font-size:0.86rem;color:#475569;margin-top:0.2rem;">
-                            Khai phá chủ đề báo chí bằng TF-IDF N-grams &amp; tối ưu nội dung đa nền tảng với Gemini 3.8 Flash
+                            Khai phá chủ đề báo chí bằng TF-IDF N-grams &amp; tối ưu nội dung đa nền tảng với Gemini 4 Hydrogen
                         </div>
                     </div>
                     <div class="stepper-bar">
@@ -67,7 +67,7 @@ def render_studio_header(has_draft: bool = False, has_refined: bool = False) -> 
             st.latex(r"\text{Score} = 0.25 \cdot \text{Hook} + 0.35 \cdot \text{Trend} + 0.20 \cdot \text{Pacing} + 0.20 \cdot \text{CTA}")
             st.markdown(
                 "**4. Tối ưu khép kín (Closed-Loop Refinement):** Bóc tách lỗi từ 4 trụ cột trên, "
-                "đưa phản hồi ngược lại cho Gemini 3.8 Flash tái biên tập phiên bản v2 nhằm tối đa hóa $\\Delta\\text{Score}$."
+                "đưa phản hồi ngược lại cho Gemini 4 Hydrogen tái biên tập phiên bản v2 nhằm tối đa hóa $\\Delta\\text{Score}$."
             )
 
 

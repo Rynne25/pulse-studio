@@ -1,11 +1,11 @@
 # ⚡ The Pulse Studio — Phân Tích Xu Hướng & Tối Ưu Hóa Bài Đăng AI
 
-Ứng dụng Streamlit theo phong cách **Swiss Bento Light** giúp thu thập xu hướng báo chí Việt Nam, soạn bài đăng **Facebook / Threads** bằng **Gemini 3.8 Flash**, chấm điểm Viral 4 trụ cột minh bạch (XAI) và chạy tối ưu hóa khép kín (v1 → v2) phục vụ thực nghiệm đồ án.
+Ứng dụng Streamlit theo phong cách **Swiss Bento Light** giúp thu thập xu hướng báo chí Việt Nam, soạn bài đăng **Facebook / Threads** bằng **Gemini 4 Hydrogen**, chấm điểm Viral 4 trụ cột minh bạch (XAI) và chạy tối ưu hóa khép kín (v1 → v2) phục vụ thực nghiệm đồ án.
 
 ## Luồng xử lý
 
 ```
-RSS 4 chuyên mục → TF-IDF N-grams (Từ khóa + Sắc thái) → Gemini 3.8 Flash (v1)
+RSS 4 chuyên mục → TF-IDF N-grams (Từ khóa + Sắc thái) → Gemini 4 Hydrogen (v1)
 → PostViralEvaluator (Hook 25% · Cosine 35% · Cấu trúc 20% · CTA 20%)
 → Checklist phản hồi → refine_post (v2) → Thống kê Δ Score & Xuất CSV/Markdown
 ```
@@ -23,7 +23,7 @@ RSS 4 chuyên mục → TF-IDF N-grams (Từ khóa + Sắc thái) → Gemini 3.8
 | `app/components/utils.py` | Kiểm tra an toàn URL, render HTML sạch & hàm đánh giá trạng thái |
 | `src/rss/scraper.py` | Cào tin RSS 4 tòa soạn (GenK, Kenh14, VnExpress, Tuổi Trẻ) + ảnh gốc |
 | `src/nlp/trends.py` | Chuẩn hóa văn bản & khai phá từ khóa TF-IDF + sắc thái |
-| `src/ai/generator.py` | Giao tiếp API Gemini 3.8 Flash, parser JSON tự phục hồi |
+| `src/ai/generator.py` | Giao tiếp API Gemini 4 Hydrogen, parser JSON tự phục hồi |
 | `src/eval/scorer.py` | Chấm điểm Viral đa tiêu chí 4 trụ cột & sinh danh sách khuyến nghị |
 | `tests/` | Bộ 72 ca kiểm thử tự động (Unit test & Sanity UI, 100% passed) |
 
