@@ -109,6 +109,7 @@ def render_curator_panel(
         st.session_state.experiment_history = load_experiment_history()
 
     platform = st.session_state.get("social_platform", "facebook")
+    style = st.session_state.get("social_style", "trend")
     source_title = selected_article.get("title", "") if selected_article else ""
     source_summary = selected_article.get("summary", "") if selected_article else ""
     source_full = f"{source_title} {source_summary}".strip()
@@ -245,6 +246,7 @@ def render_curator_panel(
                             platform=platform,
                             title=source_title,
                             summary=source_summary,
+                            style=style,
                         )
                         v2_eval_res = evaluate_post(v2_res, source_full, platform=platform)
 

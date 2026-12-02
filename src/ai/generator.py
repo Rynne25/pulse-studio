@@ -302,15 +302,40 @@ def generate_social_post(
     return _build_result(parsed, plat, style, used_model)
 
 
+REFINE_STYLE_RULES = {
+    "trend": {
+        "voice": "Giữ nguyên giọng văn bắt trend sôi động, cuốn hút, gần gũi và 1-2 icon tinh tế (🔥, 👀) từ bản nháp v1.",
+        "hook_cues": "'bất ngờ', 'nóng', 'tiết lộ', 'chú ý', 'tại sao'",
+        "cta_cues": "'bình luận', 'nghĩ sao', 'chia sẻ', 'ý kiến'",
+        "fb_len": "120-195 từ chia 3-4 đoạn mạch lạc (KHÔNG cắt cụt ý hay xóa mất giọng văn của v1)",
+    },
+    "deep": {
+        "voice": "Giữ nguyên văn phong phân tích chuyên sâu, khách quan, lập luận đa chiều và thuật ngữ chuyên môn của v1; TUYỆT ĐỐI KHÔNG dùng từ giật tít rẻ tiền hay emoji.",
+        "hook_cues": "'tại sao', 'sự thật', 'cảnh báo', 'hé lộ'",
+        "cta_cues": "'quan điểm', 'chia sẻ', 'thảo luận', 'theo bạn', 'bình luận'",
+        "fb_len": "140-210 từ chia 3-4 đoạn sâu sắc (giữ trọn vẹn các luận điểm phân tích từ v1)",
+    },
+    "brief": {
+        "voice": "Giữ nguyên phong cách tin vắn cô đọng, trực diện vào dữ liệu cốt lõi, súc tích, dễ quét mắt; không lan man.",
+        "hook_cues": "'điểm tin', 'chú ý', 'cảnh báo', 'sự thật'",
+        "cta_cues": "'bạn thấy', 'ý kiến', 'bình luận', 'theo bạn'",
+        "fb_len": "90-135 từ chia 2-3 đoạn ngắn gọn, sắc nét",
+    },
+}
+
+
 def refine_post(
     original_post: str,
     feedback_checklist: List[str],
     platform: str = "facebook",
     title: str = "",
     summary: str = "",
+    style: str = "trend",
 ) -> Dict[str, Any]:
-    """Tối ưu hóa bài đăng v1 → v2 theo danh sách phản hồi XAI."""
+    """Tối ưu hóa bài đăng v1 → v2 theo danh sách phản hồi XAI, giữ đúng phong cách đã chọn."""
     plat = _norm_platform(platform)
+    clean_style = style if style in REFINE_STYLE_RULES else "trend"
+    style_cfg = REFINE_STYLE_RULES[clean_style]
     clean_orig = str(original_post or "").strip()[:4000]
     clean_t = str(title or "").strip()[:300]
     clean_s = str(summary or "").strip()[:2000]
@@ -318,14 +343,15 @@ def refine_post(
     fb_lines = [f"- {str(it).strip()[:300]}" for it in (feedback_checklist or []) if str(it).strip()]
     fb_text = "\n".join(fb_lines) or "- Tối ưu Hook (<15 từ, '?'), bám sát tin gốc và bổ sung CTA câu hỏi mở."
 
-    length_rule = "100-200 từ chia 2-3 đoạn rõ ràng" if plat == "facebook" else "40-78 từ súc tích (tính cả 1-2 hashtag ngắn)"
+    length_rule = style_cfg["fb_len"] if plat == "facebook" else "40-78 từ súc tích (tính cả 1-2 hashtag ngắn)"
     system_prompt = (
         f"Bạn là Chuyên gia Tối ưu Nội Dung {plat.upper()}.\n"
-        "Hãy viết lại bản nháp v1 thành bản tối ưu v2 khắc phục các điểm yếu trong danh sách phản hồi để đạt chuẩn Hạng S (>=85đ):\n"
-        "1. HOOK (<15 từ): Giữ thật gọn 8-14 từ, kết thúc bằng '?' và chứa từ khóa thu hút ('sự thật', 'bất ngờ', 'cảnh báo', 'tiết lộ', 'điểm tin', 'tại sao').\n"
+        f"PHONG CÁCH BẮT BUỘC GIỮ NGUYÊN ({clean_style.upper()}): {style_cfg['voice']}\n"
+        "Hãy nâng cấp bản nháp v1 thành bản tối ưu v2 chỉ sửa các điểm yếu trong danh sách phản hồi để đạt chuẩn Hạng S (>=85đ), đồng thời giữ nguyên thân bài, lập luận và chất văn của v1:\n"
+        f"1. HOOK (<15 từ): Giữ thật gọn 8-14 từ, kết thúc bằng '?' và dùng tự nhiên một từ khóa hợp phong cách trong ({style_cfg['hook_cues']}).\n"
         "2. ĐỘ BÁM TIN (35% điểm số): Giữ nguyên chính xác các tên riêng, thuật ngữ chuyên môn, cụm từ khóa và số liệu từ Tiêu đề & Tóm tắt tin gốc; không thay thế bằng từ đồng nghĩa mơ hồ.\n"
         f"3. CẤU TRÚC & ĐỘ DÀI: Tổng bài đăng (full_post) nằm trong khoảng {length_rule}.\n"
-        "4. CTA: Kết thúc bằng câu hỏi mở có dấu '?' và chứa cụm kêu gọi tương tác ('bạn nghĩ sao', 'ý kiến', 'bình luận', 'chia sẻ', 'thảo luận').\n"
+        f"4. CTA: Kết thúc bằng câu hỏi mở có dấu '?' hợp phong cách, chứa cụm kêu gọi tương tác tự nhiên ({style_cfg['cta_cues']}).\n"
         "Trả về DUY NHẤT 1 khối JSON:\n"
         '{"hook":"...?","body":"...","cta":"...?","hashtags":["#tintuc","#xuhuong"],"full_post":"..."}'
     )

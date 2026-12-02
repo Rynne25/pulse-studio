@@ -87,6 +87,18 @@ class TestRefinePost:
             res = refine_post("bài cũ", [], platform="threads")
         assert res["platform"] == "threads"
 
+    @pytest.mark.parametrize("style,expected_hint", [("deep", "DEEP"), ("brief", "BRIEF")])
+    def test_refine_preserves_selected_style_prompt(self, style, expected_hint):
+        captured = {}
+
+        def fake_exec(base_url, api_key, models, messages):
+            captured["system"] = messages[0]["content"]
+            return json.dumps(FB_JSON), "ag/gemini-4-hydrogen-medium"
+
+        with patch.multiple(generator, detect_router_base_url=lambda: "http://x/v1", execute_chat_completion=fake_exec):
+            refine_post("bài cũ", ["Thiếu CTA"], platform="facebook", title="T", summary="S", style=style)
+        assert expected_hint in captured["system"]
+
     def test_refine_gateway_failure_raises_error(self):
         def boom(*a, **k):
             raise RuntimeError("down")
