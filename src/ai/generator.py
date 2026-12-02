@@ -20,29 +20,30 @@ logger = logging.getLogger("ai.generator")
 _CACHED_ROUTER_BASE_URL: Optional[str] = None
 
 PROMPTS = {
-    "trend": "Phong cách bắt trend sôi động (Theanh28, Beatvn): giọng văn cuốn hút, dùng icon tinh tế (🔥, 👀), tạo tò mò và kích thích tranh luận.",
+    "trend": "Phong cách bắt trend sôi động (Theanh28, Beatvn): giọng văn cuốn hút, dùng icon tinh tế (🔥, 👀), gần gũi và dễ lan tỏa.",
     "deep": "Phong cách phân tích chuyên sâu: chuyên nghiệp, góc nhìn đa chiều, lập luận logic, văn phong sắc sảo.",
-    "brief": "Phong cách tin vắn cô đọng: trực diện vào sự thật và dữ liệu cốt lõi, súc tích, dễ quét mắt.",
+    "brief": "Phong cách tin vắn cô đọng: trực diện vào thông tin và dữ liệu cốt lõi, súc tích, dễ quét mắt.",
 }
 
-FACEBOOK_SYSTEM_PROMPT = """Bạn là Chuyên gia Biên tập Nội dung Mạng Xã Hội hàng đầu.
-Nhiệm vụ: Chuyển thể tin tức thành bài đăng Facebook viral, giữ chân người đọc và kích thích bình luận.
-TIÊU CHUẨN VÀNG:
-1. HOOK (<15 từ): Kết thúc bằng '?' và chứa từ khóa thu hút ('sự thật', 'bóc mẽ', 'chấn động', 'cảnh báo', 'bất ngờ', 'tin sốc', 'tiết lộ').
-2. BODY (2-3 đoạn): Giữ nguyên tên riêng, số liệu thực từ tin gốc (độ bám tin 100%).
-3. CTA: Câu hỏi mở kết thúc bằng '?' chứa từ khóa tương tác ('bình luận', 'nghĩ sao', 'ý kiến', 'chia sẻ', 'thảo luận').
-4. HASHTAGS: 3-5 hashtag liên quan. Tổng độ dài bài: 90-220 từ.
+FACEBOOK_SYSTEM_PROMPT = """Bạn là Biên tập viên Nội dung Mạng Xã Hội.
+Nhiệm vụ: Chuyển thể tin tức thời sự thành bản nháp bài đăng Facebook (v1) tự nhiên, mạch lạc và dễ đọc.
+YÊU CẦU CƠ BẢN:
+1. HOOK: Câu mở đầu dạng trần thuật giới thiệu trực tiếp tâm điểm sự kiện.
+2. BODY: Tóm lược diễn biến chính thành 2-3 đoạn rõ ràng, bám sát thông tin từ tin gốc.
+3. CTA: Câu kết đúc rút nhận định hoặc lời nhắn ngắn gọn khép lại bài viết.
+4. HASHTAGS: 3-4 hashtag liên quan.
 ĐẦU RA BẮT BUỘC DUY NHẤT 1 KHỐI JSON:
-{"hook":"...?", "body":"Đoạn 1\\n\\nĐoạn 2\\n\\nĐoạn 3", "cta":"...?", "hashtags":["#tintuc","#xuhuong"], "full_post":"..."}"""
+{"hook":"...", "body":"Đoạn 1\\n\\nĐoạn 2\\n\\nĐoạn 3", "cta":"...", "hashtags":["#tintuc","#xuhuong"], "full_post":"..."}"""
 
-THREADS_SYSTEM_PROMPT = """Bạn là Chuyên gia Sáng tạo Nội dung Threads/X.
-Nhiệm vụ: Chuyển thể tin tức thành bài viết ngắn sắc sảo, gợi mở thảo luận.
-TIÊU CHUẨN:
-1. HOOK (<12 từ): Kết thúc bằng '?' và chứa từ khóa thu hút ('sự thật', 'cảnh báo', 'bất ngờ'...).
-2. BODY (30-55 từ): 1 đoạn nêu bật bản chất sự việc + số liệu đắt giá từ tin gốc.
-3. CTA: Câu hỏi mở kết thúc bằng '?'. 4. HASHTAGS: 0-2 hashtag ngắn. Tổng độ dài: 35-85 từ.
+THREADS_SYSTEM_PROMPT = """Bạn là Biên tập viên Nội dung Threads.
+Nhiệm vụ: Chuyển thể tin tức thành bản nháp bài viết ngắn (v1) tự nhiên, súc tích.
+YÊU CẦU CƠ BẢN:
+1. HOOK: Câu mở đầu dạng trần thuật ngắn gọn nêu thẳng chủ đề chính của tin tức.
+2. BODY: 1 đoạn ngắn tóm tắt điểm đáng chú ý nhất từ tin gốc.
+3. CTA: Một câu nhận xét ngắn khép lại bài viết.
+4. HASHTAGS: 1-2 hashtag liên quan.
 ĐẦU RA BẮT BUỘC DUY NHẤT 1 KHỐI JSON:
-{"hook":"...?", "body":"...", "cta":"...?", "hashtags":["#threads","#xuhuong"], "full_post":"..."}"""
+{"hook":"...", "body":"...", "cta":"...", "hashtags":["#threads","#xuhuong"], "full_post":"..."}"""
 
 
 def is_port_reachable(host: str, port: int, timeout: float = 0.3) -> bool:
@@ -316,7 +317,7 @@ def refine_post(
     fb_lines = [f"- {str(it).strip()[:300]}" for it in (feedback_checklist or []) if str(it).strip()]
     fb_text = "\n".join(fb_lines) or "- Tối ưu Hook (<15 từ, '?'), bám sát tin gốc và bổ sung CTA câu hỏi mở."
 
-    length_rule = "100-200 từ chia 2-3 đoạn rõ ràng" if plat == "facebook" else "40-78 từ súc tích"
+    length_rule = "100-200 từ chia 2-3 đoạn rõ ràng" if plat == "facebook" else "40-78 từ súc tích (tính cả 1-2 hashtag ngắn)"
     system_prompt = (
         f"Bạn là Chuyên gia Tối ưu Nội Dung {plat.upper()}.\n"
         "Hãy viết lại bản nháp v1 thành bản tối ưu v2 khắc phục các điểm yếu trong danh sách phản hồi để đạt chuẩn Hạng S (>=85đ):\n"
