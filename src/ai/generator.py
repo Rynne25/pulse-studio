@@ -91,18 +91,19 @@ def detect_router_base_url() -> str:
 
 
 def resolve_model_candidates() -> List[str]:
-    """Danh sách model Gemini 4 Hydrogen ưu tiên."""
+    """Danh sách model Gemini 4 Hydrogen ưu tiên, kèm dự phòng tự động khi hết quota."""
     env_model = os.getenv("ROUTER_MODEL", "ag/gemini-4-hydrogen-medium").strip()
     raw: List[str] = []
-    if env_model and "gemini-4-hydrogen" in env_model:
-        raw.extend([env_model] if env_model.startswith("ag/") else [f"ag/{env_model}", env_model])
+    if env_model:
+        raw.append(env_model if "/" in env_model else f"ag/{env_model}")
     raw.extend([
         "ag/gemini-4-hydrogen-medium",
         "ag/gemini-4-hydrogen-high",
         "ag/gemini-4-hydrogen-low",
+        "ag/gemini-4-hydrogen-extra",
         "ag/gemini-4-hydrogen",
-        "gemini-4-hydrogen-medium",
-        "gemini-4-hydrogen-low",
+        "ag/gemini-3.5-flash-lite",
+        "ag/gemini-3.8-flash-high",
     ])
     return list(dict.fromkeys(m for m in raw if m))
 

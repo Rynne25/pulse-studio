@@ -37,10 +37,11 @@ def _patched(raw: str):
 
 
 class TestModelCandidates:
-    def test_only_gemini_4_hydrogen(self):
+    def test_prioritizes_gemini_4_hydrogen_with_ag_prefix(self):
         models = resolve_model_candidates()
         assert models
-        assert all("gemini-4-hydrogen" in m for m in models)
+        assert "gemini-4-hydrogen" in models[0]
+        assert all(m.startswith("ag/") for m in models)
         assert not any("argon" in m or m == "agy" for m in models)
 
 
