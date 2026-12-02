@@ -7,7 +7,7 @@ BAN GIÁM TUYỂN (CURATOR), TỐI ƯU KHÉP KÍN & PHÒNG THỬ NGHIỆM
 import json
 import html
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 
@@ -29,6 +29,22 @@ from app.components.charts import (
 )
 
 logger = logging.getLogger(__name__)
+
+VN_TZ = timezone(timedelta(hours=7))
+TOPIC_SHORT_LABELS = {
+    "CongNghe": "Công nghệ",
+    "GiaiTri": "Giải trí",
+    "KinhDoanh": "Kinh doanh",
+    "DoiSong": "Đời sống",
+}
+
+
+def _format_record_time(raw_ts: str) -> str:
+    """Hiển thị thời gian gọn HH:MM · DD/MM theo chuỗi đã lưu."""
+    text = str(raw_ts or "").strip()
+    if len(text) >= 16 and text[4] == "-" and text[7] == "-":
+        return f"{text[11:16]} · {text[8:10]}/{text[5:7]}"
+    return text or "—"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 EXPERIMENT_HISTORY_PATH = PROJECT_ROOT / "data" / "experiment_history.json"
@@ -109,9 +125,11 @@ def render_curator_panel(
 
     platform = st.session_state.get("social_platform", "facebook")
     style = st.session_state.get("social_style", "trend")
-    source_title = selected_article.get("title", "") if selected_article else ""
-    source_summary = selected_article.get("summary", "") if selected_article else ""
+    draft_article = st.session_state.get("active_draft_article") or selected_article
+    source_title = draft_article.get("title", "") if draft_article else ""
+    source_summary = draft_article.get("summary", "") if draft_article else ""
     source_full = f"{source_title} {source_summary}".strip()
+    draft_topic = str(draft_article.get("topic") or topic_key) if isinstance(draft_article, dict) else topic_key
 
     v1_post = st.session_state.get("v1_post")
     v1_eval = st.session_state.get("v1_eval")
@@ -197,9 +215,17 @@ def render_curator_panel(
                             summary=source_summary,
                             style=style,
                         )
-                        v2_res["_source_key"] = (selected_article.get("link") or source_title) if selected_article else ""
+                        v2_res["_source_key"] = (draft_article.get("link") or source_title) if draft_article else ""
                         v2_eval_res = evaluate_post(v2_res, source_full, platform=platform)
 
+                        if draft_article and not st.session_state.get("active_draft_article"):
+                            st.session_state.active_draft_article = {
+                                "title": source_title,
+                                "summary": source_summary,
+                                "link": draft_article.get("link", ""),
+                                "thumbnail_url": draft_article.get("thumbnail_url", ""),
+                                "topic": draft_topic,
+                            }
                         st.session_state.v2_post = v2_res
                         st.session_state.v2_eval = v2_eval_res
                         st.session_state.current_post_data = v2_res
@@ -210,8 +236,8 @@ def render_curator_panel(
                         delta = round(score_v2 - score_v1, 1)
 
                         record = {
-                            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                            "topic": topic_key,
+                            "timestamp": datetime.now(VN_TZ).strftime("%Y-%m-%d %H:%M:%S"),
+                            "topic": draft_topic,
                             "article_title": (source_title or "Bài viết tùy chỉnh")[:60],
                             "platform": platform,
                             "score_v1": score_v1,
@@ -382,24 +408,28 @@ def render_experiment_lab_tab() -> None:
                 <div class="panel-subtitle">Tải trực tiếp file CSV (Excel) hoặc Markdown để tổng hợp vào báo cáo đồ án</div>
                 """
             )
-            df_hist = pd.DataFrame(history)
+            newest_first = list(reversed(history))
+            df_hist = pd.DataFrame(newest_first)
             df_display = pd.DataFrame([
                 {
-                    "Thời gian": str(r.get("timestamp", ""))[11:16] or str(r.get("timestamp", "")),
-                    "Chủ đề": str(r.get("topic", "")),
+                    "Thời gian": _format_record_time(str(r.get("timestamp", ""))),
+                    "Chủ đề": TOPIC_SHORT_LABELS.get(str(r.get("topic", "")), str(r.get("topic", ""))),
                     "Tiêu đề tin gốc": str(r.get("article_title", ""))[:38] + ("…" if len(str(r.get("article_title", ""))) > 38 else ""),
-                    "Kênh": str(r.get("platform", "")).upper()[:2],
+                    "Kênh": "Facebook" if str(r.get("platform", "")).lower() == "facebook" else "Threads",
                     "v1": float(r.get("score_v1", 0.0)),
                     "v2": float(r.get("score_v2", 0.0)),
                     "Δ": round(float(r.get("delta", 0.0)), 1),
                 }
-                for r in history
+                for r in newest_first
             ])
             st.dataframe(
                 df_display,
                 hide_index=True,
                 width="stretch",
                 column_config={
+                    "Thời gian": st.column_config.TextColumn(width="small"),
+                    "Chủ đề": st.column_config.TextColumn(width="small"),
+                    "Kênh": st.column_config.TextColumn(width="small"),
                     "v1": st.column_config.NumberColumn(format="%.1f"),
                     "v2": st.column_config.ProgressColumn("v2", min_value=0, max_value=100, format="%.1f"),
                     "Δ": st.column_config.NumberColumn(format="%+.1f"),
@@ -407,7 +437,7 @@ def render_experiment_lab_tab() -> None:
             )
 
             csv_bytes = df_hist.to_csv(index=False).encode("utf-8-sig")
-            md_str = format_markdown_report(history)
+            md_str = format_markdown_report(newest_first)
 
             col_dl1, col_dl2 = st.columns(2, gap="small")
             with col_dl1:

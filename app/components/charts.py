@@ -86,7 +86,7 @@ def build_keywords_bar_chart(keywords: List[Tuple[str, float]]) -> alt.LayerChar
 
     return (
         alt.layer(tracks, bars, labels)
-        .properties(height=max(195, len(records) * 30))
+        .properties(height=252)
         .configure(background="transparent")
         .configure_view(strokeWidth=0)
     )

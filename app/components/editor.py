@@ -8,6 +8,8 @@ import html
 import json
 import logging
 import re
+from datetime import timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Dict, Tuple, Optional, Any, List
 import pandas as pd
 import streamlit as st
@@ -31,6 +33,23 @@ TOPIC_DISPLAY_NAMES = {
     "KinhDoanh": "💼 Kinh doanh (VnExpress)",
     "DoiSong": "🌏 Đời sống (Tuổi Trẻ)",
 }
+
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def _format_vn_time(raw_time: str) -> str:
+    """Chuyển chuỗi thời gian RSS (GMT/RFC2822) sang giờ Việt Nam GMT+7 gọn gàng."""
+    text = str(raw_time or "").strip()
+    if not text:
+        return "Mới cập nhật"
+    try:
+        dt = parsedate_to_datetime(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=VN_TZ)
+        dt_vn = dt.astimezone(VN_TZ)
+        return dt_vn.strftime("%H:%M · %d/%m")
+    except Exception:
+        return text[:16]
 
 
 def init_studio_state() -> None:
@@ -202,11 +221,9 @@ def render_trend_radar_tab(
         with col_feed:
             feed_rows = [
                 {
-                    "STT": i + 1,
-                    "Nguồn": str(a.get("source", "")),
+                    "#": i + 1,
                     "Tiêu đề tin tức": str(a.get("title", "")),
-                    "Ảnh": "✅" if is_valid_http_url(str(a.get("thumbnail_url", ""))) else "—",
-                    "Thời gian": str(a.get("published_at", ""))[:16],
+                    "Cập nhật": _format_vn_time(str(a.get("published_at", ""))),
                 }
                 for i, a in enumerate(articles)
             ]
@@ -218,14 +235,14 @@ def render_trend_radar_tab(
                 pd.DataFrame(feed_rows),
                 hide_index=True,
                 width="stretch",
-                height=295,
+                height=305,
                 selection_mode="single-row",
                 on_select="rerun",
                 key=table_key,
                 column_config={
-                    "STT": st.column_config.NumberColumn(width="small"),
-                    "Nguồn": st.column_config.TextColumn(width="small"),
-                    "Ảnh": st.column_config.TextColumn(width="small"),
+                    "#": st.column_config.NumberColumn("#", width="small"),
+                    "Tiêu đề tin tức": st.column_config.TextColumn("Tiêu đề tin tức", width="large"),
+                    "Cập nhật": st.column_config.TextColumn("Cập nhật", width="small"),
                 },
             )
             sel_rows = getattr(getattr(table_event, "selection", None), "rows", []) or []
@@ -251,7 +268,7 @@ def render_trend_radar_tab(
             article_url = selected_article.get("link") or "#"
             safe_url = html.escape(article_url, quote=True) if is_valid_http_url(article_url) else "#"
             safe_source = html.escape(str(selected_article.get("source", "Tòa soạn")))
-            safe_time = html.escape(str(selected_article.get("published_at", "Mới cập nhật")))
+            safe_time = html.escape(_format_vn_time(str(selected_article.get("published_at", ""))))
             thumb_url = selected_article.get("thumbnail_url") or ""
             safe_thumb = html.escape(thumb_url, quote=True) if is_valid_http_url(thumb_url) else ""
 
@@ -515,6 +532,16 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
 
         if selected_article:
             st.caption(f"📰 **Nguồn tin đang chọn:** {selected_article.get('title', '')[:95]}")
+            draft_art = st.session_state.get("active_draft_article")
+            cur_draft_txt = str(st.session_state.get("editorial_editor_textarea", "")).strip()
+            if draft_art and cur_draft_txt:
+                draft_key = draft_art.get("link") or draft_art.get("title", "")
+                sel_key = selected_article.get("link") or selected_article.get("title", "")
+                if draft_key and sel_key and draft_key != sel_key:
+                    st.caption(
+                        f"📌 Đang giữ điểm bản nháp theo bài: *{str(draft_art.get('title', ''))[:75]}* "
+                        "(bấm **✨ Soạn Bài Viết Tối Ưu** để tạo bài mới cho tin vừa chọn)."
+                    )
         else:
             st.warning("Chưa có bài báo nguồn. Vui lòng chọn một bản tin ở Tab 1.")
 
@@ -557,6 +584,13 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
                         post_res["_source_key"] = selected_article.get("link") or title
                         v1_eval = evaluate_post(post_res, source_full, platform=platform)
 
+                        st.session_state.active_draft_article = {
+                            "title": title,
+                            "summary": summary,
+                            "link": selected_article.get("link", ""),
+                            "thumbnail_url": selected_article.get("thumbnail_url", ""),
+                            "topic": st.session_state.get("editorial_topic", "CongNghe"),
+                        }
                         st.session_state.v1_post = post_res
                         st.session_state.v1_eval = v1_eval
                         st.session_state.v2_post = None
@@ -609,7 +643,8 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
                 """
             )
             tags = current_post.get("hashtags", []) if current_post else []
-            ref_thumb = selected_article.get("thumbnail_url") if selected_article else ""
+            preview_art = st.session_state.get("active_draft_article") or selected_article
+            ref_thumb = preview_art.get("thumbnail_url", "") if isinstance(preview_art, dict) else ""
             _render_interactive_social_preview(content.strip(), platform, tags, ref_thumb)
 
     return content, current_post

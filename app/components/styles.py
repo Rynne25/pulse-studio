@@ -231,39 +231,23 @@ def apply_studio_styles() -> None:
             text-overflow: ellipsis;
         }
 
-        /* SMOOTH TRANSITIONS & KEYFRAMES */
-        @keyframes tabFadeSlideIn {
-            from { opacity: 0; transform: translateY(6px); }
-            to { opacity: 1; transform: translateY(0); }
+        /* SMOOTH TRANSITIONS WITHOUT RERUN FLASH/JERK */
+        div[data-stale="true"] {
+            opacity: 0.94 !important;
+            transition: opacity 0.22s ease !important;
         }
-        @keyframes softFadeUp {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes barGrowX {
-            from { transform: scaleX(0); }
-            to { transform: scaleX(1); }
-        }
-        @keyframes radarMorphIn {
-            from { opacity: 0.35; transform: scale(0.92); }
-            to { opacity: 1; transform: scale(1); }
-        }
-
         div[data-testid="stTabs"] div[role="tabpanel"] {
-            animation: tabFadeSlideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+            transition: opacity 0.22s ease;
         }
         [data-testid="stVegaLiteChart"] {
-            animation: softFadeUp 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+            min-height: 200px;
+            transition: opacity 0.28s ease;
         }
         .kpi-card, .source-reader-card, .telemetry-tile {
-            animation: softFadeUp 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-            transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease;
+            transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease, opacity 0.25s ease;
         }
         .radar-poly, .radar-dot {
-            transform-box: fill-box;
-            transform-origin: center;
-            animation: radarMorphIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-            transition: all 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+            transition: all 0.48s cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         /* FLOATING PILL TABS */
@@ -521,14 +505,10 @@ def apply_studio_styles() -> None:
             align-items: center;
             justify-content: space-between;
             gap: 0.75rem;
-            animation: softFadeUp 0.35s ease-out, glow-s-banner 2.8s ease-in-out infinite;
-        }
-        @keyframes ring-draw {
-            from { stroke-dashoffset: 314.16; }
+            animation: glow-s-banner 2.8s ease-in-out infinite;
         }
         .svg-ring-progress {
-            animation: ring-draw 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-            transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.4s ease;
+            transition: stroke-dashoffset 0.68s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.4s ease;
         }
 
         .checklist-pill {
@@ -641,8 +621,6 @@ def apply_studio_styles() -> None:
             position: relative;
             height: 100%;
             border-radius: 999px;
-            transform-origin: left center;
-            animation: barGrowX 0.52s cubic-bezier(0.22, 1, 0.36, 1);
             transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.35s ease;
         }
         .pillar-target-mark {
@@ -663,13 +641,14 @@ def apply_studio_styles() -> None:
             border-left: 4px solid var(--accent-indigo);
             border-radius: 12px;
             padding: 0.85rem 1rem;
+            min-height: 352px;
             display: flex;
             flex-direction: column;
-            gap: 0.65rem;
+            gap: 0.55rem;
         }
         .source-reader-thumb {
             width: 100%;
-            height: 175px;
+            height: 168px;
             object-fit: cover;
             object-position: center;
             border-radius: 9px;

@@ -152,3 +152,56 @@ def test_valid_http_url_helper():
     assert is_valid_http_url("http://example.com/photo.png")
     assert not is_valid_http_url("")
     assert not is_valid_http_url("ftp://example.com/file.txt")
+
+
+def test_draft_score_stays_pinned_when_topic_changes():
+    from streamlit.testing.v1 import AppTest
+
+    tech_articles = [
+        {
+            "title": "Việt Nam sắp có tuyến cáp quang biển 2.500 km hơn 10.000 tỷ đồng",
+            "summary": "Dự án hạ tầng viễn thông trọng điểm kết nối trực tiếp quốc tế.",
+            "source": "GenK",
+            "link": "https://genk.vn/cable.chn",
+            "published_at": "Wed, 02 Dec 2026 06:15:00 +0700",
+            "thumbnail_url": "",
+        }
+    ]
+    life_articles = [
+        {
+            "title": "EVNHCMC tăng cường phòng ngừa cháy nổ trong sử dụng điện",
+            "summary": "Ngành điện lực kiểm tra an toàn lưới điện mùa nắng nóng.",
+            "source": "Tuổi Trẻ",
+            "link": "https://tuoitre.vn/evn.htm",
+            "published_at": "Wed, 02 Dec 2026 06:54:00 +0000",
+            "thumbnail_url": "",
+        }
+    ]
+    v1_res = {
+        "hook": "Bất ngờ tuyến cáp quang biển 2.500 km 10.000 tỷ đồng?",
+        "body": "Dự án hạ tầng viễn thông trọng điểm kết nối trực tiếp quốc tế với quy mô 2.500 km.",
+        "cta": "Bạn nghĩ sao về bước tiến hạ tầng này, bình luận chia sẻ ý kiến?",
+        "hashtags": ["#tintuc", "#capquang"],
+        "full_post": "Bất ngờ tuyến cáp quang biển 2.500 km 10.000 tỷ đồng?\n\nDự án hạ tầng viễn thông trọng điểm kết nối trực tiếp quốc tế với quy mô 2.500 km.\n\nBạn nghĩ sao về bước tiến hạ tầng này, bình luận chia sẻ ý kiến?",
+        "platform": "facebook",
+        "style": "trend",
+        "model_name": "ag/gemini-4-hydrogen-medium",
+        "engine_used": "gemini",
+    }
+
+    def fake_fetch(topic="CongNghe", limit=10):
+        return tech_articles if topic == "CongNghe" else life_articles
+
+    with patch("src.rss.scraper.fetch_trending_news", side_effect=fake_fetch), \
+         patch("app.components.editor.fetch_trending_news", side_effect=fake_fetch), \
+         patch("app.components.editor.generate_social_post", return_value=dict(v1_res)):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=60)
+        at.run()
+        at.button(key="btn_script_action").click().run()
+        score_before = float(at.session_state["v1_eval"]["overall_score"])
+        assert any(f"{score_before:.1f}" in m.value for m in at.markdown)
+        at.session_state["editorial_topic"] = "DoiSong"
+        at.run()
+        assert not at.exception
+        assert at.session_state["active_draft_article"]["title"] == tech_articles[0]["title"]
+        assert any(f"{score_before:.1f}" in m.value for m in at.markdown)

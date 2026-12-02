@@ -6,16 +6,18 @@ PHẦN ĐẦU TRANG (MASTHEAD HEADER), STEPPER & 4 THẺ KPI TỔNG QUAN
 """
 
 import html
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, List, Optional
 import streamlit as st
 
 from app.components.utils import render_clean_html
 
+VN_TZ = timezone(timedelta(hours=7))
+
 
 def render_studio_header(has_draft: bool = False, has_refined: bool = False) -> None:
     """Render Masthead gọn gàng gồm trạng thái LIVE, tên hệ thống, stepper 3 bước và Popover công thức."""
-    now = datetime.now()
+    now = datetime.now(VN_TZ)
     days_vi = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
     formatted_date = f"{days_vi[now.weekday()]}, {now.day}/{now.month}/{now.year}"
 
