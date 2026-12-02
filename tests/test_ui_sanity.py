@@ -74,6 +74,7 @@ def test_charts_build_valid_specs():
         build_sentiment_donut_chart,
         build_radial_gauge_html,
         build_radar_svg_html,
+        build_four_pillars_html,
         build_four_pillars_altair,
         build_experiment_trend_altair,
     )
@@ -92,6 +93,9 @@ def test_charts_build_valid_specs():
     radar_svg = build_radar_svg_html(b2, breakdown_v1=b1)
     assert "<svg" in radar_svg and "polygon" in radar_svg
 
+    pillars_html = build_four_pillars_html(b2, breakdown_v1=b1)
+    assert "pillar-list" in pillars_html and "+22đ" in pillars_html
+
     pillars_chart = build_four_pillars_altair(b2, breakdown_v1=b1)
     assert pillars_chart is not None and pillars_chart.to_dict() is not None
 
@@ -108,6 +112,34 @@ def test_initial_render_offline():
 
     with patch("src.rss.scraper.fetch_trending_news", return_value=[]), \
          patch("app.components.editor.fetch_trending_news", return_value=[]):
+        at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=60)
+        at.run()
+    assert len(at.exception) == 0, [e.message for e in at.exception]
+
+
+def test_initial_render_with_mock_articles():
+    from streamlit.testing.v1 import AppTest
+
+    sample_articles = [
+        {
+            "title": "Việt Nam triển khai tuyến cáp quang biển 2.500 km",
+            "summary": "Dự án hạ tầng viễn thông trọng điểm giúp tăng dung lượng kết nối quốc tế.",
+            "source": "GenK",
+            "link": "https://genk.vn/demo-1.chn",
+            "published_at": "2026-12-02 10:00",
+            "thumbnail_url": "https://genk.vn/thumb.jpg",
+        },
+        {
+            "title": "Chip AI thế hệ mới giảm 40% điện năng tiêu thụ",
+            "summary": "Kiến trúc bán dẫn mới tối ưu hiệu suất trung tâm dữ liệu.",
+            "source": "GenK",
+            "link": "https://genk.vn/demo-2.chn",
+            "published_at": "2026-12-02 11:00",
+            "thumbnail_url": "",
+        },
+    ]
+    with patch("src.rss.scraper.fetch_trending_news", return_value=sample_articles), \
+         patch("app.components.editor.fetch_trending_news", return_value=sample_articles):
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=60)
         at.run()
     assert len(at.exception) == 0, [e.message for e in at.exception]

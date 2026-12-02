@@ -103,7 +103,7 @@ def main() -> None:
 
     render_clean_html(
         """
-        <div style="border-top: 1px solid #E2E8F0; margin-top: 2.5rem; padding: 1rem 0 2rem 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; font-size: 0.75rem; color: #64748B;">
+        <div style="border-top: 1px solid #E2E8F0; margin-top: 1.5rem; padding: 0.75rem 0 1.25rem 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; font-size: 0.73rem; color: #64748B;">
             <div>
                 © 2026 <strong style="color: #0F172A;">Hệ Thống Phân Tích Xu Hướng &amp; Tối Ưu Bài Đăng AI</strong> · Đồ án Môn học Khoa học Dữ liệu.
             </div>

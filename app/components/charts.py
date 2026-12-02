@@ -86,7 +86,7 @@ def build_keywords_bar_chart(keywords: List[Tuple[str, float]]) -> alt.LayerChar
 
     return (
         alt.layer(tracks, bars, labels)
-        .properties(height=max(220, len(records) * 35))
+        .properties(height=max(195, len(records) * 30))
         .configure(background="transparent")
         .configure_view(strokeWidth=0)
     )
@@ -114,7 +114,7 @@ def build_sentiment_donut_chart(sentiment: Dict[str, Any]) -> alt.LayerChart:
 
     arc = (
         alt.Chart(df)
-        .mark_arc(innerRadius=56, outerRadius=86, cornerRadius=5, padAngle=0.035)
+        .mark_arc(innerRadius=52, outerRadius=78, cornerRadius=5, padAngle=0.035)
         .encode(
             theta=alt.Theta("Tỷ lệ:Q", stack=True),
             color=alt.Color(
@@ -125,7 +125,7 @@ def build_sentiment_donut_chart(sentiment: Dict[str, Any]) -> alt.LayerChart:
                 ),
                 legend=None,
             ),
-            opacity=alt.condition(hover, alt.value(1.0), alt.value(0.84)),
+            opacity=alt.condition(hover, alt.value(1.0), alt.value(0.86)),
             tooltip=["Sắc thái:N", alt.Tooltip("Tỷ lệ:Q", format=".1f", title="Tỷ lệ (%)")],
         )
         .add_params(hover)
@@ -133,18 +133,18 @@ def build_sentiment_donut_chart(sentiment: Dict[str, Any]) -> alt.LayerChart:
 
     center_val = (
         alt.Chart(df_center)
-        .mark_text(font="JetBrains Mono", fontSize=19, fontWeight="bold", dy=-7, color=dominant[2])
+        .mark_text(font="JetBrains Mono", fontSize=17, fontWeight="bold", dy=-7, color=dominant[2])
         .encode(text="val:N")
     )
     center_lbl = (
         alt.Chart(df_center)
-        .mark_text(font="Plus Jakarta Sans", fontSize=11, fontWeight="bold", dy=12, color="#64748B")
+        .mark_text(font="Plus Jakarta Sans", fontSize=11, fontWeight="bold", dy=11, color="#64748B")
         .encode(text="lbl:N")
     )
 
     return (
         alt.layer(arc, center_val, center_lbl)
-        .properties(height=205, padding={"left": 4, "right": 4, "top": 4, "bottom": 4})
+        .properties(height=182, padding={"left": 4, "right": 4, "top": 2, "bottom": 2})
         .configure(background="transparent")
         .configure_view(strokeWidth=0)
     )
@@ -159,7 +159,7 @@ def build_radial_gauge_html(
 ) -> str:
     """Tạo SVG Radial Gauge động cho điểm Viral Hero (0 - 100)."""
     clamped = max(0.0, min(100.0, float(score)))
-    radius = 48.0
+    radius = 46.0
     circumference = 2.0 * math.pi * radius
     dashoffset = round(circumference * (1.0 - clamped / 100.0), 2)
 
@@ -169,28 +169,28 @@ def build_radial_gauge_html(
     safe_ver = html.escape(str(version_badge))
 
     return f"""
-    <div style="background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%);border:1px solid #E2E8F0;border-radius:14px;padding:1rem 0.85rem;text-align:center;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;">
-        <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.06em;color:#64748B;text-transform:uppercase;margin-bottom:0.4rem;">
+    <div style="background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%);border:1px solid #E2E8F0;border-radius:12px;padding:0.8rem 0.65rem;text-align:center;min-height:228px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;">
+        <div style="font-size:0.68rem;font-weight:700;letter-spacing:0.06em;color:#64748B;text-transform:uppercase;">
             {safe_ver}
         </div>
-        <div style="position:relative;width:134px;height:134px;margin:0.15rem auto;">
-            <svg viewBox="0 0 120 120" width="134" height="134" style="transform:rotate(-90deg);">
-                <circle cx="60" cy="60" r="56" fill="none" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="2 4" />
-                <circle cx="60" cy="60" r="{radius}" fill="none" stroke="#E2E8F0" stroke-width="10" />
+        <div style="position:relative;width:124px;height:124px;margin:0.1rem auto;">
+            <svg viewBox="0 0 120 120" width="124" height="124" style="transform:rotate(-90deg);">
+                <circle cx="60" cy="60" r="54" fill="none" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="2 4" />
+                <circle cx="60" cy="60" r="{radius}" fill="none" stroke="#E2E8F0" stroke-width="9.5" />
                 <circle
                     class="svg-ring-progress"
                     cx="60" cy="60" r="{radius}" fill="none"
-                    stroke="{safe_color}" stroke-width="10" stroke-linecap="round"
+                    stroke="{safe_color}" stroke-width="9.5" stroke-linecap="round"
                     stroke-dasharray="{circumference:.2f}"
                     stroke-dashoffset="{dashoffset}"
                 />
             </svg>
             <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
-                <span style="font-family:'JetBrains Mono',monospace;font-size:1.88rem;font-weight:700;color:#0F172A;line-height:1;">{clamped:.1f}</span>
-                <span style="font-size:0.72rem;font-weight:600;color:#64748B;margin-top:3px;">/ 100 điểm</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:1.72rem;font-weight:700;color:#0F172A;line-height:1;">{clamped:.1f}</span>
+                <span style="font-size:0.68rem;font-weight:600;color:#64748B;margin-top:3px;">/ 100 điểm</span>
             </div>
         </div>
-        <div style="margin-top:0.55rem;display:inline-block;background:{safe_color};color:#FFFFFF;font-weight:700;font-size:0.74rem;padding:4px 12px;border-radius:999px;letter-spacing:0.03em;white-space:nowrap;">
+        <div style="display:inline-block;background:{safe_color};color:#FFFFFF;font-weight:700;font-size:0.7rem;padding:4px 10px;border-radius:999px;letter-spacing:0.02em;white-space:nowrap;">
             HẠNG {safe_grade} · {safe_title}
         </div>
     </div>
@@ -201,13 +201,13 @@ def build_radar_svg_html(
     breakdown_current: Dict[str, Any],
     breakdown_v1: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Vẽ biểu đồ mạng nhện SVG 4 Trụ Cột Vàng (Hỗ trợ chồng lớp so sánh v1 vs v2)."""
-    cx, cy, max_r = 165.0, 128.0, 78.0
+    """Vẽ biểu đồ mạng nhện SVG 4 Trụ Cột Vàng (rộng thoáng, không cắt chữ, hỗ trợ chồng lớp v1 vs v2)."""
+    cx, cy, max_r = 195.0, 124.0, 68.0
     axes = [
-        ("Hook (25%)", "hook_score", 0.0, -1.0, "middle", -11.0),
-        ("Bám tin (35%)", "trend_similarity_score", 1.0, 0.0, "start", 7.0),
-        ("Cấu trúc (20%)", "pacing_score", 0.0, 1.0, "middle", 15.0),
-        ("CTA (20%)", "cta_score", -1.0, 0.0, "end", -7.0),
+        ("Hook (25%)", "hook_score", 0.0, -1.0, "middle", -18.0),
+        ("Bám tin (35%)", "trend_similarity_score", 1.0, 0.0, "start", 12.0),
+        ("Cấu trúc (20%)", "pacing_score", 0.0, 1.0, "middle", 14.0),
+        ("CTA (20%)", "cta_score", -1.0, 0.0, "end", -12.0),
     ]
 
     grid_polys: List[str] = []
@@ -243,42 +243,42 @@ def build_radar_svg_html(
     if breakdown_v1 is not None:
         v1_pts, _ = _poly_coords(breakdown_v1)
         v1_layer = (
-            f'<polygon points="{v1_pts}" fill="rgba(148, 163, 184, 0.18)" '
+            f'<polygon class="radar-poly" points="{v1_pts}" fill="rgba(148, 163, 184, 0.18)" '
             f'stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="4 3" />'
         )
 
     cur_color = "#10B981" if breakdown_v1 is not None else "#4F46E5"
     cur_fill = "rgba(16, 185, 129, 0.24)" if breakdown_v1 is not None else "rgba(79, 70, 229, 0.20)"
     cur_pts, cur_coords = _poly_coords(breakdown_current)
-    cur_layer = f'<polygon points="{cur_pts}" fill="{cur_fill}" stroke="{cur_color}" stroke-width="2.4" />'
+    cur_layer = f'<polygon class="radar-poly" points="{cur_pts}" fill="{cur_fill}" stroke="{cur_color}" stroke-width="2.4" />'
 
     dots = "".join(
-        f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4.4" fill="{cur_color}" stroke="#FFFFFF" stroke-width="1.6" />'
+        f'<circle class="radar-dot" cx="{px:.1f}" cy="{py:.1f}" r="4.2" fill="{cur_color}" stroke="#FFFFFF" stroke-width="1.6" />'
         for px, py, _ in cur_coords
     )
 
     labels_svg = ""
-    for (lbl, key, ax, ay, anchor, off), (_, _, val) in zip(axes, cur_coords):
-        lx = cx + ax * (max_r + 12.0)
-        ly = cy + ay * (max_r + 12.0) + (off if ax == 0 else -4.0)
+    for (lbl, _key, ax, ay, anchor, off), (_, _, val) in zip(axes, cur_coords):
+        lx = cx + ax * (max_r + 10.0)
+        ly = cy + ay * (max_r + 10.0) + (off if ax == 0 else -4.0)
         if ax != 0:
             lx += off
         labels_svg += (
             f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anchor}" '
-            f'font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" font-weight="600" fill="#334155">{html.escape(lbl)}</text>'
-            f'<text x="{lx:.1f}" y="{ly + 12.5:.1f}" text-anchor="{anchor}" '
-            f'font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="{cur_color}">{val:.0f}đ</text>'
+            f'font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="600" fill="#334155">{html.escape(lbl)}</text>'
+            f'<text x="{lx:.1f}" y="{ly + 13.0:.1f}" text-anchor="{anchor}" '
+            f'font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="{cur_color}">{val:.0f}đ</text>'
         )
 
     legend_html = (
-        '<span style="color:#64748B;">--- v1 Trước</span> · <span style="color:#059669;font-weight:700;">● v2 Sau</span> · <span style="color:#10B981;">┄ Vùng Hạng S (≥85đ)</span>'
+        '<span style="color:#64748B;">--- v1 Trước</span> · <span style="color:#059669;font-weight:700;">● v2 Sau</span> · <span style="color:#10B981;">┄ Chuẩn 85đ</span>'
         if breakdown_v1 is not None
-        else '<span style="color:#4F46E5;font-weight:700;">● Điểm hiện tại</span> · <span style="color:#10B981;">┄ Vùng chuẩn 85đ (Hạng S)</span>'
+        else '<span style="color:#4F46E5;font-weight:700;">● Điểm hiện tại</span> · <span style="color:#10B981;">┄ Vùng Hạng S (≥85đ)</span>'
     )
 
     return f"""
-    <div style="background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%);border:1px solid #E2E8F0;border-radius:14px;padding:0.7rem 0.75rem;text-align:center;height:100%;display:flex;flex-direction:column;justify-content:space-between;">
-        <svg viewBox="0 0 330 258" style="width:100%;max-height:222px;overflow:visible;">
+    <div style="background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%);border:1px solid #E2E8F0;border-radius:12px;padding:0.65rem 0.7rem;text-align:center;min-height:228px;display:flex;flex-direction:column;justify-content:space-between;">
+        <svg viewBox="0 0 390 252" style="width:100%;max-height:186px;overflow:visible;">
             {''.join(grid_polys)}
             {axis_lines}
             {v1_layer}
@@ -286,11 +286,66 @@ def build_radar_svg_html(
             {dots}
             {labels_svg}
         </svg>
-        <div style="font-size:0.71rem;color:#64748B;margin-top:2px;">
+        <div style="font-size:0.7rem;color:#64748B;margin-top:2px;">
             {legend_html}
         </div>
     </div>
     """
+
+
+def build_four_pillars_html(
+    breakdown_current: Dict[str, Any],
+    breakdown_v1: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Hiển thị 4 thanh tiến trình trụ cột với mốc chuẩn 85đ và huy hiệu Δ (v1 → v2)."""
+    pillars = [
+        ("Hook mở đầu", "25%", "hook_score"),
+        ("Độ bám tin gốc (Cosine)", "35%", "trend_similarity_score"),
+        ("Cấu trúc & Nhịp điệu", "20%", "pacing_score"),
+        ("Kêu gọi tương tác (CTA)", "20%", "cta_score"),
+    ]
+    rows_html: List[str] = []
+    for label, weight, key in pillars:
+        cur_val = round(max(0.0, min(100.0, float(breakdown_current.get(key, 0.0)))), 1)
+        bar_color = "#10B981" if cur_val >= 85.0 else ("#4F46E5" if cur_val >= 65.0 else "#F59E0B")
+
+        v1_fill_html = ""
+        delta_html = ""
+        if breakdown_v1 is not None:
+            v1_val = round(max(0.0, min(100.0, float(breakdown_v1.get(key, 0.0)))), 1)
+            diff = round(cur_val - v1_val, 1)
+            v1_fill_html = f'<div class="pillar-fill-v1" style="width:{v1_val:.1f}%;"></div>'
+            if diff > 0:
+                delta_html = f'<span class="pillar-delta" style="background:#DCFCE7;color:#15803D;">+{diff:.0f}đ</span>'
+            elif diff < 0:
+                delta_html = f'<span class="pillar-delta" style="background:#FEE2E2;color:#B91C1C;">{diff:.0f}đ</span>'
+
+        rows_html.append(
+            f"""
+            <div>
+                <div class="pillar-header-row">
+                    <span class="pillar-name">{html.escape(label)} <span class="pillar-weight">{weight}</span></span>
+                    <span class="pillar-score-grp" style="color:{bar_color};">
+                        {delta_html}
+                        <span>{cur_val:.0f}/100</span>
+                    </span>
+                </div>
+                <div class="pillar-track">
+                    {v1_fill_html}
+                    <div class="pillar-fill-cur" style="width:{cur_val:.1f}%;background:{bar_color};"></div>
+                    <div class="pillar-target-mark" title="Chuẩn Hạng S (85đ)"></div>
+                </div>
+            </div>
+            """
+        )
+
+    legend = (
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.69rem;color:#64748B;margin-top:0.2rem;">'
+        '<span>Vạch xanh lá = mốc Hạng S (85đ)</span>'
+        '<span><span style="color:#059669;font-weight:700;">■ ≥85đ</span> · <span style="color:#4F46E5;font-weight:700;">■ 65–84đ</span> · <span style="color:#D97706;font-weight:700;">■ &lt;65đ</span></span>'
+        '</div>'
+    )
+    return f'<div class="pillar-list">{"".join(rows_html)}{legend}</div>'
 
 
 def build_four_pillars_altair(

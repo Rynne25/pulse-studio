@@ -20,12 +20,11 @@ from app.components.utils import (
     render_clean_html,
     is_positive_feedback,
     resolve_active_evaluation,
-    STANDARD_PILLARS,
 )
 from app.components.charts import (
     build_radial_gauge_html,
     build_radar_svg_html,
-    build_four_pillars_altair,
+    build_four_pillars_html,
     build_experiment_trend_altair,
 )
 
@@ -162,15 +161,73 @@ def render_curator_panel(
             """
         )
 
-        col_gauge, col_radar = st.columns([5, 7], gap="small")
+        col_gauge, col_radar = st.columns([4.8, 7.2], gap="small")
         with col_gauge:
             render_clean_html(build_radial_gauge_html(overall_score, grade, grade_title, grade_color, version_badge))
         with col_radar:
             v1_b = v1_eval.get("breakdown") if (v1_eval and v2_eval) else None
             render_clean_html(build_radar_svg_html(breakdown, breakdown_v1=v1_b))
 
+        st.markdown('<div style="height:0.45rem;"></div>', unsafe_allow_html=True)
+        is_grade_s = bool(clean_content and overall_score >= 85.0)
+        btn_label = "🔄 Tinh Chỉnh Lại (v2)" if is_grade_s else "⚡ Tự Động Tối Ưu Lên Hạng S"
+        btn_type = "secondary" if is_grade_s else "primary"
+        btn_optimize = st.button(btn_label, type=btn_type, key="btn_refine_post", width="stretch")
+
+        if btn_optimize:
+            if not clean_content:
+                st.warning("Vui lòng soạn hoặc nhập nội dung bài viết trước khi tối ưu hóa!")
+            else:
+                with st.spinner("Đang chạy vòng lặp phản hồi khép kín cùng Gemini 4 Hydrogen để nâng cấp bài đăng..."):
+                    try:
+                        baseline_eval = v1_eval if v1_eval else active_eval
+                        if not v1_eval:
+                            st.session_state.v1_post = post_data or {"full_post": clean_content, "platform": platform}
+                            st.session_state.v1_eval = baseline_eval
+
+                        flaws_for_ai = [it for it in checklist if not is_positive_feedback(it)]
+                        if not flaws_for_ai:
+                            flaws_for_ai = checklist
+
+                        v2_res = refine_post(
+                            original_post=clean_content,
+                            feedback_checklist=flaws_for_ai,
+                            platform=platform,
+                            title=source_title,
+                            summary=source_summary,
+                            style=style,
+                        )
+                        v2_res["_source_key"] = (selected_article.get("link") or source_title) if selected_article else ""
+                        v2_eval_res = evaluate_post(v2_res, source_full, platform=platform)
+
+                        st.session_state.v2_post = v2_res
+                        st.session_state.v2_eval = v2_eval_res
+                        st.session_state.current_post_data = v2_res
+                        st.session_state["_pending_editor_text"] = v2_res.get("full_post", "")
+
+                        score_v1 = float(baseline_eval.get("overall_score", 0.0))
+                        score_v2 = float(v2_eval_res.get("overall_score", 0.0))
+                        delta = round(score_v2 - score_v1, 1)
+
+                        record = {
+                            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            "topic": topic_key,
+                            "article_title": (source_title or "Bài viết tùy chỉnh")[:60],
+                            "platform": platform,
+                            "score_v1": score_v1,
+                            "score_v2": score_v2,
+                            "delta": delta,
+                        }
+                        st.session_state.experiment_history.append(record)
+                        save_experiment_record(record)
+
+                        st.toast(f"Đã tối ưu lên v2! Điểm: {score_v1} → {score_v2} ({delta:+.1f})", icon="⚡")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Lỗi trong quá trình tối ưu khép kín: {exc}")
+
         v1_break = v1_eval.get("breakdown") if (v1_eval and v2_eval) else None
-        st.altair_chart(build_four_pillars_altair(breakdown, breakdown_v1=v1_break), width="stretch")
+        render_clean_html(build_four_pillars_html(breakdown, breakdown_v1=v1_break))
 
         hook_kws = metrics.get("hook_keywords", [])
         cta_kws = metrics.get("cta_keywords", [])
@@ -200,81 +257,37 @@ def render_curator_panel(
             """
         )
 
+        flaws = [it for it in checklist if not is_positive_feedback(it)]
+        passed = [it for it in checklist if is_positive_feedback(it)]
+
         render_clean_html(
             """
-            <div style="margin-top:1rem;margin-bottom:0.45rem;">
-                <div class="panel-title">⚡ Vòng Lặp Phản Hồi &amp; Tối Ưu Khép Kín</div>
-                <div class="panel-subtitle">Hệ thống tự động phát hiện khuyến nghị và yêu cầu Gemini 4 Hydrogen viết lại đạt Hạng S</div>
+            <div style="margin-top:0.78rem;margin-bottom:0.35rem;">
+                <div class="panel-title" style="font-size:0.94rem;">⚡ Phản Hồi XAI &amp; Khuyến Nghị</div>
             </div>
             """
         )
 
-        for item in checklist:
-            is_good = is_positive_feedback(item)
-            icon = "✅" if is_good else "💡"
-            bg_color = "#F0FDF4" if is_good else "#FFFBEB"
-            border_color = "#BBF7D0" if is_good else "#FDE68A"
-            text_color = "#166534" if is_good else "#92400E"
+        for item in flaws:
             render_clean_html(
                 f"""
-                <div class="checklist-pill" style="background:{bg_color};border:1px solid {border_color};color:{text_color};">
-                    {icon} {html.escape(str(item))}
+                <div class="checklist-pill" style="background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;">
+                    💡 {html.escape(str(item))}
                 </div>
                 """
             )
 
-        btn_optimize = st.button("⚡ Tự Động Tối Ưu Lên Hạng S", type="primary", key="btn_refine_post", width="stretch")
-
-        if btn_optimize:
-            if not clean_content:
-                st.warning("Vui lòng soạn hoặc nhập nội dung bài viết trước khi tối ưu hóa!")
-            else:
-                with st.spinner("Đang chạy vòng lặp phản hồi khép kín cùng Gemini 4 Hydrogen để nâng cấp bài đăng..."):
-                    try:
-                        baseline_eval = v1_eval if v1_eval else active_eval
-                        if not v1_eval:
-                            st.session_state.v1_post = post_data or {"full_post": clean_content, "platform": platform}
-                            st.session_state.v1_eval = baseline_eval
-
-                        flaws = [it for it in checklist if not is_positive_feedback(it)]
-                        if not flaws:
-                            flaws = checklist
-
-                        v2_res = refine_post(
-                            original_post=clean_content,
-                            feedback_checklist=flaws,
-                            platform=platform,
-                            title=source_title,
-                            summary=source_summary,
-                            style=style,
-                        )
-                        v2_eval_res = evaluate_post(v2_res, source_full, platform=platform)
-
-                        st.session_state.v2_post = v2_res
-                        st.session_state.v2_eval = v2_eval_res
-                        st.session_state.current_post_data = v2_res
-                        st.session_state["_pending_editor_text"] = v2_res.get("full_post", "")
-
-                        score_v1 = float(baseline_eval.get("overall_score", 0.0))
-                        score_v2 = float(v2_eval_res.get("overall_score", 0.0))
-                        delta = round(score_v2 - score_v1, 1)
-
-                        record = {
-                            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                            "topic": topic_key,
-                            "article_title": (source_title or "Bài viết tùy chỉnh")[:60],
-                            "platform": platform,
-                            "score_v1": score_v1,
-                            "score_v2": score_v2,
-                            "delta": delta,
-                        }
-                        st.session_state.experiment_history.append(record)
-                        save_experiment_record(record)
-
-                        st.toast(f"Đã tối ưu lên v2! Điểm: {score_v1} → {score_v2} ({delta:+.1f})", icon="⚡")
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Lỗi trong quá trình tối ưu khép kín: {exc}")
+        if passed:
+            chips_html = "".join(
+                f'<span class="passed-chip">✅ {html.escape(str(it))}</span>'
+                for it in passed
+            )
+            render_clean_html(
+                f"""
+                <div class="passed-section-title">Tiêu chí đã đạt chuẩn ({len(passed)})</div>
+                <div class="passed-chips-wrap">{chips_html}</div>
+                """
+            )
 
         if v1_eval and v2_eval:
             s1_tot = float(v1_eval.get("overall_score", 0.0))
@@ -284,39 +297,11 @@ def render_curator_panel(
 
             render_clean_html(
                 f"""
-                <div style="margin-top:1rem;margin-bottom:0.5rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
-                    <strong style="font-size:0.88rem;color:#0F172A;">📊 Đối Chiếu Trước vs Sau Tối Ưu (Δ Score)</strong>
+                <div style="margin-top:0.65rem;padding-top:0.55rem;border-top:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+                    <strong style="font-size:0.84rem;color:#0F172A;">📊 Đối Chiếu v1 → v2</strong>
                     <span class="{pill_cls}">{s1_tot:.1f} → {s2_tot:.1f} ({delta_tot:+.1f} điểm)</span>
                 </div>
                 """
-            )
-
-            b1 = v1_eval.get("breakdown", {})
-            b2 = v2_eval.get("breakdown", {})
-            diff_rows = [
-                {
-                    "Trụ cột đánh giá": label,
-                    "v1 (Trước)": float(b1.get(key, 0.0)),
-                    "v2 (Sau)": float(b2.get(key, 0.0)),
-                    "Δ Cải thiện": round(float(b2.get(key, 0.0)) - float(b1.get(key, 0.0)), 1),
-                }
-                for label, key in STANDARD_PILLARS
-            ]
-            diff_rows.append({
-                "Trụ cột đánh giá": "⭐ TỔNG ĐIỂM VIRAL",
-                "v1 (Trước)": s1_tot,
-                "v2 (Sau)": s2_tot,
-                "Δ Cải thiện": delta_tot,
-            })
-            st.dataframe(
-                pd.DataFrame(diff_rows),
-                hide_index=True,
-                width="stretch",
-                column_config={
-                    "v1 (Trước)": st.column_config.NumberColumn(format="%.1f"),
-                    "v2 (Sau)": st.column_config.NumberColumn(format="%.1f"),
-                    "Δ Cải thiện": st.column_config.NumberColumn(format="%+.1f"),
-                },
             )
 
             if v1_post and v2_post:
@@ -367,22 +352,12 @@ def render_experiment_lab_tab() -> None:
 
         render_clean_html(
             f"""
-            <div class="kpi-grid" style="margin-top:0.5rem;margin-bottom:0.2rem;">
-                <div class="kpi-card" style="--kpi-accent:#4F46E5;">
-                    <div class="kpi-label"><span>🧪 Tổng mẫu thử nghiệm</span></div>
-                    <div class="kpi-value">{len(history)} bài</div>
-                </div>
-                <div class="kpi-card" style="--kpi-accent:#64748B;">
-                    <div class="kpi-label"><span>📝 Điểm TB Trước (v1)</span></div>
-                    <div class="kpi-value">{avg_v1:.1f} đ</div>
-                </div>
-                <div class="kpi-card" style="--kpi-accent:#10B981;">
-                    <div class="kpi-label"><span>🏆 Điểm TB Sau (v2)</span></div>
-                    <div class="kpi-value" style="color:#059669;">{avg_v2:.1f} đ</div>
-                </div>
-                <div class="kpi-card" style="--kpi-accent:#6366F1;">
-                    <div class="kpi-label"><span>📈 Mức tăng trưởng TB (Δ)</span></div>
-                    <div class="kpi-value" style="color:#4F46E5;">{avg_delta:+.1f} đ</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.65rem;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:0.55rem 0.9rem;margin-top:0.25rem;">
+                <span style="font-size:0.82rem;color:#334155;">Tổng cộng <strong>{len(history)}</strong> lượt chạy tối ưu v1 → v2</span>
+                <div style="display:flex;align-items:center;gap:0.85rem;flex-wrap:wrap;font-family:'JetBrains Mono',monospace;font-size:0.82rem;">
+                    <span>TB v1: <strong>{avg_v1:.1f}đ</strong></span>
+                    <span style="color:#059669;">TB v2: <strong>{avg_v2:.1f}đ</strong></span>
+                    <span class="delta-pill-pos">Δ {avg_delta:+.1f}đ</span>
                 </div>
             </div>
             """

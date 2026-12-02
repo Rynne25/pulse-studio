@@ -81,6 +81,18 @@ def get_current_trend_context() -> Tuple[str, List[Dict[str, Any]], Dict[str, An
         "overall_tone": "Chưa có dữ liệu",
     }
 
+    table_state = st.session_state.get(f"feed_table_{topic_key}")
+    sel_rows = None
+    if table_state is not None:
+        sel_obj = table_state.get("selection") if isinstance(table_state, dict) else getattr(table_state, "selection", None)
+        sel_rows = sel_obj.get("rows") if isinstance(sel_obj, dict) else getattr(sel_obj, "rows", None)
+    if sel_rows:
+        clicked_idx = int(sel_rows[0])
+        last_row_key = f"_last_table_row_{topic_key}"
+        if 0 <= clicked_idx < len(articles) and st.session_state.get(last_row_key) != clicked_idx:
+            st.session_state[last_row_key] = clicked_idx
+            st.session_state[f"article_select_{topic_key}"] = clicked_idx
+
     sel_idx = st.session_state.get(f"article_select_{topic_key}", 0)
     if not isinstance(sel_idx, int) or sel_idx < 0 or sel_idx >= len(articles):
         sel_idx = 0
@@ -182,75 +194,91 @@ def render_trend_radar_tab(
     with st.container(border=True):
         render_clean_html(
             """
-            <div class="panel-title">🗞️ Kho Bài Báo Xu Hướng Đang Theo Dõi</div>
-            <div class="panel-subtitle">Xem nhanh danh sách tin nóng vừa quét từ RSS và chọn một bài báo làm dữ liệu gốc cho Tab 2</div>
+            <div class="panel-title">🗞️ Kho Bài Báo Xu Hướng &amp; Đọc Nhanh Nguồn Tin</div>
+            <div class="panel-subtitle">Bấm chọn trực tiếp một dòng trong bảng hoặc qua ô chọn nhanh — bài báo bên phải sẽ tự động đồng bộ sang Tab 2</div>
             """
         )
-        feed_rows = [
-            {
-                "STT": i + 1,
-                "Nguồn": str(a.get("source", "")),
-                "Tiêu đề tin tức": str(a.get("title", "")),
-                "Ảnh": "✅ Có ảnh" if is_valid_http_url(str(a.get("thumbnail_url", ""))) else "—",
-                "Thời gian": str(a.get("published_at", ""))[:22],
-            }
-            for i, a in enumerate(articles)
-        ]
-        st.dataframe(
-            pd.DataFrame(feed_rows),
-            hide_index=True,
-            width="stretch",
-            height=min(235, 42 + len(feed_rows) * 35),
-            column_config={
-                "STT": st.column_config.NumberColumn(width="small"),
-                "Nguồn": st.column_config.TextColumn(width="small"),
-                "Ảnh": st.column_config.TextColumn(width="small"),
-            },
-        )
-        article_titles = [f"{i + 1}. {a.get('title', 'Bản tin')}" for i, a in enumerate(articles)]
-        chosen_idx = st.selectbox(
-            "Chọn bài báo nguồn:",
-            options=range(len(article_titles)),
-            format_func=lambda i: article_titles[i],
-            label_visibility="collapsed",
-            key=f"article_select_{topic_key}",
-        )
-        selected_article = articles[chosen_idx]
+        col_feed, col_detail = st.columns([6.2, 5.8], gap="medium")
+        with col_feed:
+            feed_rows = [
+                {
+                    "STT": i + 1,
+                    "Nguồn": str(a.get("source", "")),
+                    "Tiêu đề tin tức": str(a.get("title", "")),
+                    "Ảnh": "✅" if is_valid_http_url(str(a.get("thumbnail_url", ""))) else "—",
+                    "Thời gian": str(a.get("published_at", ""))[:16],
+                }
+                for i, a in enumerate(articles)
+            ]
+            table_key = f"feed_table_{topic_key}"
+            select_key = f"article_select_{topic_key}"
+            last_row_key = f"_last_table_row_{topic_key}"
 
-        title_text = html.escape(str(selected_article.get("title", "")))
-        summary_text = html.escape(str(selected_article.get("summary", "")).strip())
-        article_url = selected_article.get("link") or "#"
-        safe_url = html.escape(article_url, quote=True) if is_valid_http_url(article_url) else "#"
-        safe_source = html.escape(str(selected_article.get("source", "Tòa soạn")))
-        safe_time = html.escape(str(selected_article.get("published_at", "Mới cập nhật")))
-        thumb_url = selected_article.get("thumbnail_url") or ""
-        safe_thumb = html.escape(thumb_url, quote=True) if is_valid_http_url(thumb_url) else ""
+            table_event = st.dataframe(
+                pd.DataFrame(feed_rows),
+                hide_index=True,
+                width="stretch",
+                height=295,
+                selection_mode="single-row",
+                on_select="rerun",
+                key=table_key,
+                column_config={
+                    "STT": st.column_config.NumberColumn(width="small"),
+                    "Nguồn": st.column_config.TextColumn(width="small"),
+                    "Ảnh": st.column_config.TextColumn(width="small"),
+                },
+            )
+            sel_rows = getattr(getattr(table_event, "selection", None), "rows", []) or []
+            if sel_rows:
+                clicked_idx = int(sel_rows[0])
+                if 0 <= clicked_idx < len(articles) and st.session_state.get(last_row_key) != clicked_idx:
+                    st.session_state[last_row_key] = clicked_idx
+                    st.session_state[select_key] = clicked_idx
 
-        thumb_html = (
-            f'<img src="{safe_thumb}" class="article-quote-thumb" alt="Thumbnail" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';" />'
-            if safe_thumb
-            else ""
-        )
+            article_titles = [f"{i + 1}. {a.get('title', 'Bản tin')}" for i, a in enumerate(articles)]
+            chosen_idx = st.selectbox(
+                "Chọn nhanh bài báo nguồn:",
+                options=range(len(article_titles)),
+                format_func=lambda i: article_titles[i],
+                label_visibility="collapsed",
+                key=select_key,
+            )
+            selected_article = articles[chosen_idx]
 
-        render_clean_html(
-            f"""
-            <div class="article-quote-card">
-                {thumb_html}
-                <div class="article-quote-body">
-                    <div>
-                        <div class="article-quote-title">{title_text}</div>
-                        <div class="article-quote-text">{summary_text}</div>
+        with col_detail:
+            title_text = html.escape(str(selected_article.get("title", "")))
+            summary_text = html.escape(str(selected_article.get("summary", "")).strip())
+            article_url = selected_article.get("link") or "#"
+            safe_url = html.escape(article_url, quote=True) if is_valid_http_url(article_url) else "#"
+            safe_source = html.escape(str(selected_article.get("source", "Tòa soạn")))
+            safe_time = html.escape(str(selected_article.get("published_at", "Mới cập nhật")))
+            thumb_url = selected_article.get("thumbnail_url") or ""
+            safe_thumb = html.escape(thumb_url, quote=True) if is_valid_http_url(thumb_url) else ""
+
+            thumb_html = (
+                f'<img src="{safe_thumb}" class="source-reader-thumb" alt="Thumbnail" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';" />'
+                if safe_thumb
+                else ""
+            )
+
+            render_clean_html(
+                f"""
+                <div class="source-reader-card">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+                        <span class="source-badge-selected">✅ Tin nguồn #{chosen_idx + 1} · Đã đồng bộ Tab 2</span>
+                        <span style="font-size:0.74rem;color:#64748B;"><strong>{safe_source}</strong> · {safe_time}</span>
                     </div>
-                    <div class="article-quote-meta">
-                        <span style="color:#64748B;">Nguồn: <strong>{safe_source}</strong> · {safe_time}</span>
-                        <a href="{safe_url}" target="_blank" rel="noopener noreferrer" style="color:#4F46E5;text-decoration:none;font-weight:700;">
+                    {thumb_html}
+                    <div class="article-quote-title" style="margin-bottom:0;">{title_text}</div>
+                    <div class="article-quote-text">{summary_text}</div>
+                    <div style="display:flex;justify-content:flex-end;padding-top:0.2rem;">
+                        <a href="{safe_url}" target="_blank" rel="noopener noreferrer" style="color:#4F46E5;text-decoration:none;font-weight:700;font-size:0.78rem;">
                             Đọc bài báo gốc trên {safe_source} ↗
                         </a>
                     </div>
                 </div>
-            </div>
-            """
-        )
+                """
+            )
 
     return selected_article
 
@@ -526,6 +554,7 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
                             platform=platform,
                             style=style,
                         )
+                        post_res["_source_key"] = selected_article.get("link") or title
                         v1_eval = evaluate_post(post_res, source_full, platform=platform)
 
                         st.session_state.v1_post = post_res
@@ -542,7 +571,7 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tupl
 
         content = st.text_area(
             "Nội dung bài đăng (Có thể chỉnh sửa trực tiếp):",
-            height=215,
+            height=195,
             placeholder="Nội dung bài đăng tối ưu sẽ xuất hiện tại đây sau khi bạn bấm '✨ Soạn Bài Viết Tối Ưu'...",
             key="editorial_editor_textarea",
         )

@@ -78,11 +78,12 @@ def resolve_active_evaluation(
     content: str,
     selected_article: Optional[Dict[str, Any]],
 ) -> Tuple[Dict[str, Any], Optional[float]]:
-    """Xác định bộ đánh giá đang hiệu lực (v2, v1, hoặc bài viết đang sửa tay)."""
+    """Xác định bộ đánh giá đang hiệu lực (v2, v1, hoặc bài viết đang sửa tay/đổi bài nguồn)."""
     platform = st.session_state.get("social_platform", "facebook")
     source_title = selected_article.get("title", "") if selected_article else ""
     source_summary = selected_article.get("summary", "") if selected_article else ""
     source_full = f"{source_title} {source_summary}".strip()
+    cur_source_key = (selected_article.get("link") or source_title) if selected_article else ""
 
     v1_post = st.session_state.get("v1_post")
     v1_eval = st.session_state.get("v1_eval")
@@ -92,15 +93,29 @@ def resolve_active_evaluation(
     clean_content = (content or "").strip()
 
     if v2_post and v2_eval and clean_content == str(v2_post.get("full_post", "")).strip():
+        same_source = str(v2_post.get("_source_key", cur_source_key)) == cur_source_key
+        same_plat = str(v2_post.get("platform", platform)) == platform
+        if same_source and same_plat:
+            delta = (
+                round(float(v2_eval.get("overall_score", 0.0)) - float(v1_eval.get("overall_score", 0.0)), 1)
+                if v1_eval
+                else None
+            )
+            return v2_eval, delta
+        live_v2 = evaluate_post({**v2_post, "platform": platform}, source_full, platform=platform)
         delta = (
-            round(float(v2_eval.get("overall_score", 0.0)) - float(v1_eval.get("overall_score", 0.0)), 1)
-            if v1_eval
+            round(float(live_v2.get("overall_score", 0.0)) - float(v1_eval.get("overall_score", 0.0)), 1)
+            if (v1_eval and same_source and same_plat)
             else None
         )
-        return v2_eval, delta
+        return live_v2, delta
 
     if v1_post and v1_eval and clean_content == str(v1_post.get("full_post", "")).strip():
-        return v1_eval, None
+        same_source = str(v1_post.get("_source_key", cur_source_key)) == cur_source_key
+        same_plat = str(v1_post.get("platform", platform)) == platform
+        if same_source and same_plat:
+            return v1_eval, None
+        return evaluate_post({**v1_post, "platform": platform}, source_full, platform=platform), None
 
     if clean_content:
         parsed_parts = extract_post_parts(clean_content)
