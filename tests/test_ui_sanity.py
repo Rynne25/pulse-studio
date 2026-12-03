@@ -123,6 +123,10 @@ def test_initial_render_offline():
         at = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=60)
         at.run()
     assert len(at.exception) == 0, [e.message for e in at.exception]
+    rendered_markup = "\n".join(element.value for element in at.markdown)
+    assert "© 2026" not in rendered_markup
+    assert "AI Biên Tập:" not in rendered_markup
+    assert "Kiến Trúc:" not in rendered_markup
 
 
 def test_initial_render_with_mock_articles():

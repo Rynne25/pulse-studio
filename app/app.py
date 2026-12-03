@@ -28,7 +28,7 @@ from app.components.curator import (
     render_experiment_lab_tab,
     load_experiment_history,
 )
-from app.components.utils import resolve_active_evaluation, render_clean_html
+from app.components.utils import resolve_active_evaluation
 
 
 def main() -> None:
@@ -100,22 +100,6 @@ def main() -> None:
 
     with tab_lab:
         render_experiment_lab_tab()
-
-    render_clean_html(
-        """
-        <div style="border-top: 1px solid #E2E8F0; margin-top: 1.5rem; padding: 0.75rem 0 1.25rem 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; font-size: 0.73rem; color: #64748B;">
-            <div>
-                © 2026 <strong style="color: #0F172A;">Hệ Thống Phân Tích Xu Hướng &amp; Tối Ưu Bài Đăng AI</strong> · Đồ án Môn học Khoa học Dữ liệu.
-            </div>
-            <div style="display: flex; gap: 1.25rem; flex-wrap: wrap;">
-                <span>AI Biên Tập: <strong style="color: #4F46E5;">Gemini 4 Hydrogen</strong></span>
-                <span>Nền Tảng: <strong style="color: #0F172A;">Facebook & Threads / X</strong></span>
-                <span>Thuật Toán: <strong style="color: #0F172A;">TF-IDF N-grams & Cosine NLP</strong></span>
-                <span>Kiến Trúc: <strong style="color: #0F172A;">100% Python Thuần</strong></span>
-            </div>
-        </div>
-        """
-    )
 
 
 if __name__ == "__main__":
