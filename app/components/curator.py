@@ -11,263 +11,308 @@ from typing import Any, Dict, List, Optional, Tuple
 import streamlit as st
 
 from app.components.charts import build_experiment_trend_html, build_four_pillars_html, build_radar_svg_html, build_radial_gauge_html
-from app.components.utils import is_positive_feedback, render_clean_html, resolve_active_evaluation
+from app.components.utils import is_positive_feedback, parse_post_components, render_clean_html, resolve_active_evaluation
 from src.ai.generator import extract_missing_source_terms, refine_post
 from src.eval.scorer import evaluate_post
 
-logger = logging.getLogger("app.curator")
-EXPERIMENT_LOG_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "experiment_history.json"
-
-
-def _format_record_time(raw_ts: str) -> str:
-    if not raw_ts:
-        return "—"
-    try:
-        return datetime.fromisoformat(str(raw_ts).replace("Z", "+00:00")).strftime("%H:%M · %d/%m")
-    except Exception:
-        return str(raw_ts)[:16]
+logger = logging.getLogger(__name__)
+EXPERIMENT_HISTORY_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "experiment_history.json"
+EXPERIMENT_LOG_PATH = EXPERIMENT_HISTORY_PATH
 
 
 def load_experiment_history() -> List[Dict[str, Any]]:
-    if not EXPERIMENT_LOG_PATH.exists():
+    if not EXPERIMENT_HISTORY_PATH.exists():
         return []
     try:
-        data = json.loads(EXPERIMENT_LOG_PATH.read_text(encoding="utf-8"))
+        data = json.loads(EXPERIMENT_HISTORY_PATH.read_text(encoding="utf-8"))
         return data if isinstance(data, list) else []
-    except Exception as exc:
-        logger.warning("Không đọc được file thực nghiệm: %s", exc)
+    except Exception:
         return []
 
 
-def save_experiment_record(record: Dict[str, Any]) -> None:
+def save_experiment_record(record: Dict[str, Any]) -> List[Dict[str, Any]]:
     history = load_experiment_history()
     history.append(record)
-    try:
-        EXPERIMENT_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        EXPERIMENT_LOG_PATH.write_text(json.dumps(history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception as exc:
-        logger.warning("Không ghi được file thực nghiệm: %s", exc)
+    EXPERIMENT_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    EXPERIMENT_HISTORY_PATH.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+    return history
 
 
 def clear_experiment_history() -> None:
-    try:
-        if EXPERIMENT_LOG_PATH.exists():
-            EXPERIMENT_LOG_PATH.unlink()
-    except Exception as exc:
-        logger.warning("Không xóa được file thực nghiệm: %s", exc)
+    EXPERIMENT_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    EXPERIMENT_HISTORY_PATH.write_text("[]", encoding="utf-8")
 
 
-def format_markdown_report(history: List[Dict[str, Any]]) -> str:
-    if not history:
-        return "# Báo Cáo Thực Nghiệm\n\nChưa có dữ liệu thực nghiệm."
-    n = len(history)
-    avg = lambda k: sum(float(r.get(k, 0)) for r in history) / n
-    av1, av2, ad = avg("score_v1"), avg("score_v2"), avg("delta")
-    lines = [
-        "# Báo Cáo Thực Nghiệm Tối Ưu Bài Đăng AI (v1 -> v2)", "",
-        f"- **Tổng số mẫu thử nghiệm:** {n}",
-        f"- **Điểm trung bình v1 (Ban đầu):** {av1:.1f} / 100",
-        f"- **Điểm trung bình v2 (Sau tối ưu):** {av2:.1f} / 100",
-        f"- **Mức tăng trưởng trung bình (Delta):** {'+' if ad >= 0 else ''}{ad:.1f} điểm", "",
-        "| # | Thời gian | Nền tảng | Chủ đề | Điểm v1 | Điểm v2 | Delta | Hạng v2 | Tiêu đề tin gốc |",
-        "|---:|---|---|---|---:|---:|---:|:---:|---|",
-    ]
-    for i, r in enumerate(history, 1):
-        d = float(r.get("delta", 0))
-        lines.append(
-            f"| {i} | {_format_record_time(r.get('timestamp', ''))} | {r.get('platform', 'facebook')} "
-            f"| {r.get('topic', '')} | {float(r.get('score_v1', 0)):.1f} | {float(r.get('score_v2', 0)):.1f} "
-            f"| {'+' if d >= 0 else ''}{d:.1f} | {r.get('grade_v2', '')} | {str(r.get('title', '')).replace('|', '-')[:55]} |"
-        )
-    return "\n".join(lines)
+def _get_grade_info(score: float) -> Tuple[str, str, str]:
+    if score >= 85.0:
+        return "S", "SIÊU TIỀM NĂNG VIRAL", "#10B981"
+    if score >= 70.0:
+        return "A", "CHẤT LƯỢNG CAO", "#4F46E5"
+    if score >= 55.0:
+        return "B", "ĐẠT YÊU CẦU", "#F59E0B"
+    return "C", "CẦN TỐI ƯU SÂU", "#EF4444"
 
 
 def _classify_checklist_with_scores(
-    checklist: List[str], breakdown: Dict[str, Any], metrics: Dict[str, Any],
-    source_full: str, clean_content: str, platform: str = "facebook",
+    feedback_list: List[str],
+    breakdown: Dict[str, Any],
+    metrics: Dict[str, Any],
+    source_text: str = "",
+    content: str = "",
+    platform: str = "facebook",
 ) -> Tuple[List[str], List[str], List[str]]:
-    """Phân loại checklist theo ngưỡng điểm thực tế; ép cảnh báo & gợi ý từ khóa nếu Cosine < 85đ."""
-    trend_s = float(breakdown.get("trend_similarity_score", 0.0))
-    cos_raw, wc = float(metrics.get("cosine_raw", 0.0)), int(metrics.get("word_count", 0))
-    missing = extract_missing_source_terms(source_full, clean_content, max_terms=10) if source_full else []
-    has_override = bool(source_full) and trend_s < 85.0
+    """Tách khuyến nghị thành (flaws, passed, missing_source_terms); ép gắn cờ khi Cosine < 85."""
+    trend_score = float(breakdown.get("trend_similarity_score", 0.0))
+    cos_raw = float(metrics.get("cosine_raw", 0.0))
+    missing_terms = extract_missing_source_terms(source_text, content, max_terms=6) if source_text else []
+
     flaws: List[str] = []
     passed: List[str] = []
-    for item in checklist:
-        low = str(item).lower()
-        if has_override and (("bám sát" in low and ("bài báo" in low or "tin thời sự" in low)) or "xa rời các từ khóa cốt lõi" in low):
+    for item in feedback_list:
+        txt = str(item)
+        low = txt.lower()
+        is_cos_item = any(k in low for k in ("bám sát", "xa rời", "cosine", "từ khóa cốt lõi"))
+        if is_cos_item and trend_score < 85.0:
             continue
-        (passed if is_positive_feedback(item) else flaws).append(item)
-
-    if has_override:
-        plat = (platform or "facebook").lower().strip()
-        len_t = "45-70 từ (Threads)" if plat == "threads" else "90-130 từ (Facebook)"
-        if missing:
-            flaws.insert(0, f"Độ bám tin gốc Cosine đạt {trend_s:.1f}/100 (Cosine={cos_raw:.3f}, chưa đạt mốc 85đ): Cần chèn nguyên văn các cụm từ tin gốc ({', '.join(missing[:6])}) và giữ độ dài {len_t}.")
+        if is_positive_feedback(txt):
+            passed.append(txt)
         else:
-            flaws.insert(0, f"Độ bám tin gốc Cosine đạt {trend_s:.1f}/100 (Cosine={cos_raw:.3f}, chưa đạt mốc 85đ): Cần cô đọng bài viết về {len_t} và bám sát từ khóa gốc.")
-        if plat == "threads" and wc > 75:
-            flaws.append(f"Bài Threads ({wc} từ) còn hơi dày để tối ưu Cosine: Nên rút gọn về 45-70 từ tập trung vào từ khóa gốc.")
-        elif plat != "threads" and wc > 135:
-            flaws.append(f"Bài Facebook ({wc} từ) hơi dài làm loãng TF-IDF Cosine: Nên rút gọn về 90-130 từ tập trung vào thực thể & số liệu tin gốc.")
-    return flaws, passed, missing
+            flaws.append(txt)
 
-
-def render_curator_panel(content: str, selected_article: Optional[Dict[str, Any]], topic_key: str, post_data: Dict[str, Any]) -> None:
-    """Render cột phải Tab 2: Radial Gauge, Radar 4 trục, 4 Pillars, nút Tối Ưu v2 & Checklist."""
-    platform, style = st.session_state.get("social_platform", "facebook"), st.session_state.get("editorial_style", "trend")
-    v1_post, v1_eval, v2_post, v2_eval = (st.session_state.get(k) for k in ("v1_post", "v1_eval", "v2_post", "v2_eval"))
-    active_draft = st.session_state.get("active_draft_article")
-    draft_art = active_draft if isinstance(active_draft, dict) else selected_article
-    src_title = draft_art.get("title", "") if draft_art else ""
-    src_sum = draft_art.get("summary", "") if draft_art else ""
-    src_full = f"{src_title} {src_sum}".strip()
-
-    eval_res, base_v1 = resolve_active_evaluation(content, selected_article, platform, v1_post, v1_eval, v2_post, v2_eval, active_draft)
-    score, grade = float(eval_res.get("overall_score", 0.0)), str(eval_res.get("grade", "C"))
-    has_txt = bool(content.strip())
-    g_title = str(eval_res.get("grade_title", "CHƯA CÓ BÀI VIẾT")) if has_txt else "CHƯA CÓ BÀI VIẾT"
-    g_col = str(eval_res.get("grade_color", "#94A3B8")) if has_txt else "#94A3B8"
-    breakdown, metrics, checklist = eval_res.get("breakdown", {}), eval_res.get("metrics", {}), eval_res.get("actionable_checklist", [])
-    is_v2 = base_v1 is not None and has_txt
-    v_badge = "v2 · ĐÃ TỐI ƯU" if is_v2 else ("v1 · BẢN NHÁP" if has_txt else "CHỜ BIÊN TẬP")
-    plat_lbl = "🔵 Facebook Post" if platform == "facebook" else "⚫ Threads Post"
-
-    with st.container(border=True):
-        render_clean_html(
-            f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;margin-bottom:0.85rem;">'
-            f'<div><div class="panel-title">🎯 Ban Giám Tuyển &amp; Đo Lường Tường Minh (XAI)</div>'
-            f'<div class="panel-subtitle" style="margin-bottom:0;">Chấm điểm trực quan {plat_lbl} trên 4 trụ cột toán học</div></div>'
-            f'<span class="pill-badge">{v_badge}</span></div>'
+    if trend_score < 85.0:
+        rng = "45-70 từ (Threads)" if platform == "threads" else "90-130 từ (Facebook)"
+        hint = f" (bổ sung: {', '.join(missing_terms[:4])})" if missing_terms else ""
+        flaws.insert(
+            0,
+            f"Độ bám tin gốc Cosine đạt {trend_score:.1f}/100 (raw={cos_raw:.3f}, chuẩn ≥85). "
+            f"Giữ đúng cụm từ khóa tin gốc{hint} trong độ dài {rng}.",
         )
-        if is_v2 and base_v1:
-            v1_s = float(base_v1.get("overall_score", 0.0))
-            delta = round(score - v1_s, 1)
-            bg, bd, tc = ("#ECFDF5", "#A7F3D0", "#065F46") if delta >= 0 else ("#FEF3C7", "#FDE68A", "#92400E")
-            render_clean_html(
-                f'<div style="background:{bg};border:1px solid {bd};color:{tc};border-radius:10px;padding:0.55rem 0.85rem;font-size:0.82rem;font-weight:700;margin-bottom:0.8rem;display:flex;justify-content:space-between;align-items:center;">'
-                f'<span>⚡ Kết quả vòng lặp phản hồi khép kín (v1 → v2)</span>'
-                f'<span style="font-family:\'JetBrains Mono\',monospace;">{v1_s:.1f} → {score:.1f} ({"+" if delta >= 0 else ""}{delta:.1f}đ)</span></div>'
-            )
+    return flaws, passed, missing_terms
 
-        c_g, c_r = st.columns([4.6, 7.4], gap="small")
-        with c_g:
-            render_clean_html(build_radial_gauge_html(score, grade, g_title, g_col, v_badge))
-        with c_r:
-            render_clean_html(build_radar_svg_html(breakdown, breakdown_v1=base_v1.get("breakdown") if base_v1 else None))
 
-        flaws, passed, missing = _classify_checklist_with_scores(checklist, breakdown, metrics, src_full, content.strip(), platform)
-        if has_txt:
+def format_markdown_report(history: List[Dict[str, Any]]) -> str:
+    """Xuất bảng đối chứng thực nghiệm v1 -> v2 định dạng Markdown."""
+    if not history:
+        return "# Báo Cáo Thực Nghiệm\n\nChưa có dữ liệu lượt chạy.\n"
+    n = len(history)
+    avg_v1 = sum(float(r.get("score_v1", r.get("v1_score", 0.0))) for r in history) / n
+    avg_v2 = sum(float(r.get("score_v2", r.get("v2_score", 0.0))) for r in history) / n
+    avg_d = sum(float(r.get("delta", 0.0)) for r in history) / n
+    s_cnt = sum(1 for r in history if float(r.get("score_v2", r.get("v2_score", 0.0))) >= 85.0)
+    lines = [
+        "# BÁO CÁO THỰC NGHIỆM ĐỐI CHỨNG VÒNG LẶP PHẢN HỒI KHÉP KÍN (v1 → v2)", "",
+        f"- **Tổng số lượt thực nghiệm:** {n}",
+        f"- **Điểm trung bình v1:** {avg_v1:.1f} / 100",
+        f"- **Điểm trung bình v2:** {avg_v2:.1f} / 100",
+        f"- **Mức cải thiện trung bình (Δ):** {avg_d:+.1f} điểm",
+        f"- **Tỷ lệ đạt chuẩn Hạng S (≥85đ):** {s_cnt}/{n} ({s_cnt / n * 100:.0f}%)", "",
+        "| STT | Thời gian | Nền tảng | Chủ đề | Điểm v1 | Điểm v2 | Δ Cải thiện | Hạng v2 |",
+        "|---:|---|---|---|---:|---:|---:|:---:|",
+    ]
+    for i, r in enumerate(history, start=1):
+        v1s = float(r.get("score_v1", r.get("v1_score", 0.0)))
+        v2s = float(r.get("score_v2", r.get("v2_score", 0.0)))
+        d = float(r.get("delta", 0.0))
+        grade, _, _ = _get_grade_info(v2s)
+        lines.append(f"| {i} | {r.get('timestamp', '')} | {r.get('platform', '')} | {r.get('topic', '')} | {v1s:.1f} | {v2s:.1f} | {d:+.1f} | {grade} |")
+    return "\n".join(lines) + "\n"
+
+
+def render_curator_panel(content: str, selected_article: Optional[Dict[str, Any]], topic_key: str, post_data: Optional[Dict[str, Any]]) -> None:
+    """Cột phải Tab 2: Gauge + Radar + Nút tối ưu v2 (anti-regression) + 4 Trụ cột + Telemetry + XAI."""
+    with st.container(border=True):
+        platform = st.session_state.get("social_platform", "facebook")
+        style = st.session_state.get("post_style", "viral")
+        v1_post, v2_post = st.session_state.get("v1_post"), st.session_state.get("v2_post")
+        v1_eval_state, v2_eval_state = st.session_state.get("v1_eval"), st.session_state.get("v2_eval")
+
+        ver_badge = "v2 · ĐÃ TỐI ƯU" if v2_post is not None else ("v1 · BẢN NHÁP" if content.strip() else "CHỜ BÀI VIẾT")
+        plat_lbl = "📘 Facebook Post" if platform == "facebook" else "🧵 Threads Post"
+        render_clean_html(
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">'
+            f'<div><div class="panel-title">🎯 Ban Giám Tuyển &amp; Đo Lường Tường Minh (XAI)</div>'
+            f'<div class="panel-subtitle">Chấm điểm trực quan {plat_lbl} trên 4 trụ cột toán học</div></div>'
+            f'<span style="background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;font-size:0.7rem;font-weight:700;padding:4px 10px;border-radius:999px;white-space:nowrap;">{html.escape(ver_badge)}</span></div>'
+        )
+
+        active_eval, prev_v1_eval = resolve_active_evaluation(content, selected_article, platform, v1_post=v1_post, v2_post=v2_post, v1_eval=v1_eval_state, v2_eval=v2_eval_state)
+        score = float(active_eval.get("overall_score", 0.0))
+        breakdown = active_eval.get("breakdown", {})
+        metrics = active_eval.get("metrics", {})
+        checklist = active_eval.get("actionable_checklist", [])
+        v1_break = prev_v1_eval.get("breakdown") if prev_v1_eval else None
+        grade, grade_title, grade_color = _get_grade_info(score) if content.strip() else ("—", "CHỜ DỮ LIỆU", "#94A3B8")
+
+        c_gauge, c_radar = st.columns([0.88, 1.25], gap="small")
+        with c_gauge:
+            render_clean_html(build_radial_gauge_html(score, grade, grade_title, grade_color, ver_badge))
+        with c_radar:
+            render_clean_html(build_radar_svg_html(breakdown, breakdown_v1=v1_break))
+
+        src_for_cls = st.session_state.get("active_draft_article") or selected_article or {}
+        src_full_cls = f"{src_for_cls.get('title', '')} {src_for_cls.get('summary', '')}".strip() if isinstance(src_for_cls, dict) else ""
+        flaws, passed, missing_for_ui = _classify_checklist_with_scores(checklist, breakdown, metrics, src_full_cls, content, platform=platform)
+
+        if content.strip() and selected_article:
             st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
-            if st.button("🔄 Tinh Chỉnh Lại (v2)" if is_v2 else "🚀 Tối Ưu Bài Đăng Tự Động Lên Hạng S (v2)", type="secondary" if is_v2 else "primary", key="btn_refine_post", width="stretch"):
-                prev_s, cur_t = float(eval_res.get("overall_score", 0.0)), float(breakdown.get("trend_similarity_score", 0.0))
+            btn_lbl = "🔁 Tinh Chỉnh Lại (v2)" if v2_post else "🚀 Tối Ưu Hóa Lên Hạng S (v2)"
+            btn_type = "secondary" if v2_post else "primary"
+            if st.button(btn_lbl, type=btn_type, key="btn_refine_v2", width="stretch"):
                 with st.spinner("Đang chạy vòng lặp phản hồi khép kín cùng Gemini 4 Hydrogen để nâng cấp bài đăng..."):
                     try:
-                        v2_res = refine_post(content.strip(), flaws or checklist, platform=platform, title=src_title, summary=src_sum, style=style, current_cosine_score=cur_t, missing_keywords=missing)
-                        v2_res["_source_key"] = (draft_art.get("link") or src_title) if draft_art else ""
-                        v2_ev = evaluate_post(v2_res, src_full, platform=platform)
-                        new_s, new_t = float(v2_ev.get("overall_score", 0.0)), float(v2_ev.get("breakdown", {}).get("trend_similarity_score", 0.0))
-                        if draft_art and not st.session_state.get("active_draft_article"):
-                            st.session_state.active_draft_article = {k: draft_art.get(k, "") for k in ("title", "summary", "link", "thumbnail_url", "source")}
-                        if st.session_state.get("v1_eval") is None:
-                            st.session_state.v1_eval, st.session_state.v1_post = eval_res, post_data or {"full_post": content.strip(), "platform": platform}
-                        if (new_s < prev_s) or (new_s == prev_s and new_t < cur_t):
-                            st.toast(f"Bản AI vừa sinh ({new_s:.1f}đ, bám tin {new_t:.0f}đ) chưa vượt bản hiện tại ({prev_s:.1f}đ, bám tin {cur_t:.0f}đ) — đã tự động giữ bản tốt hơn.", icon="🛡️")
-                        else:
-                            st.session_state.v2_post, st.session_state.v2_eval = v2_res, v2_ev
-                            st.session_state.editorial_editor_textarea = v2_res.get("full_post", "")
-                            base_s = float(st.session_state.v1_eval.get("overall_score", prev_s))
-                            rec = {
-                                "timestamp": datetime.now(timezone(timedelta(hours=7))).isoformat(timespec="seconds"),
-                                "topic": topic_key, "platform": platform, "title": src_title or "Tự biên tập",
-                                "score_v1": base_s, "score_v2": new_s, "delta": round(new_s - base_s, 1),
-                                "grade_v1": st.session_state.v1_eval.get("grade", "B"), "grade_v2": v2_ev.get("grade", "A"),
-                                "cosine_v1": float(st.session_state.v1_eval.get("metrics", {}).get("cosine_raw", 0.0)),
-                                "cosine_v2": float(v2_ev.get("metrics", {}).get("cosine_raw", 0.0)),
-                                "model_name": v2_res.get("model_name", "gemini"),
-                            }
-                            save_experiment_record(rec)
-                            st.session_state.experiment_history = load_experiment_history()
-                            st.toast(f"Đã tối ưu thành công: {base_s:.1f} → {new_s:.1f}đ (Hạng {rec['grade_v2']})!", icon="🚀")
-                            st.rerun()
-                    except Exception as exc:
-                        st.error(f"Lỗi tối ưu tự động: {exc}")
+                        clean_content = content.strip()
+                        base_dict = parse_post_components(clean_content, post_data)
+                        src_art = st.session_state.get("active_draft_article") or selected_article
+                        src_title, src_summary = str(src_art.get("title", "")), str(src_art.get("summary", ""))
+                        src_full = f"{src_title} {src_summary}".strip()
+                        baseline_eval = evaluate_post(base_dict, src_full, platform=platform)
+                        cur_cos = float(baseline_eval.get("breakdown", {}).get("trend_similarity_score", 0.0))
+                        missing_terms = extract_missing_source_terms(src_full, clean_content, max_terms=6)
+                        flaws_for_ai = list(flaws)
+                        if cur_cos < 85.0:
+                            flaws_for_ai.insert(0, f"Độ bám tin gốc (Cosine) đang đạt {cur_cos:.1f}/100 (< 85). Hãy giữ sát cụm từ chuyên môn từ tin gốc.")
+                        if not flaws_for_ai:
+                            flaws_for_ai = ["Nâng cao Hook, tăng độ bám tin gốc Cosine lên >=85/100 và hoàn thiện CTA."]
 
-        st.markdown("<div style='height:0.55rem;'></div>", unsafe_allow_html=True)
-        render_clean_html(build_four_pillars_html(breakdown, breakdown_v1=base_v1.get("breakdown") if base_v1 else None))
+                        refined = refine_post(
+                            original_post=clean_content,
+                            feedback_checklist=flaws_for_ai,
+                            platform=platform,
+                            title=src_title,
+                            summary=src_summary,
+                            style=style,
+                            current_cosine_score=cur_cos,
+                            missing_keywords=missing_terms,
+                        )
+                        refined_eval = evaluate_post(refined, src_full, platform=platform)
+                        v1_ref = v1_eval_state or baseline_eval
+                        best_prev_post = v2_post if (v2_post and v2_eval_state) else base_dict
+                        best_prev_eval = v2_eval_state if (v2_post and v2_eval_state) else baseline_eval
+                        prev_score = float(best_prev_eval.get("overall_score", 0.0))
+                        new_score = float(refined_eval.get("overall_score", 0.0))
+                        prev_cos = float(best_prev_eval.get("breakdown", {}).get("trend_similarity_score", 0.0))
+                        new_cos = float(refined_eval.get("breakdown", {}).get("trend_similarity_score", 0.0))
+
+                        if (new_score < prev_score) or (new_score == prev_score and new_cos < prev_cos):
+                            st.session_state.update({
+                                "v1_post": v1_post or base_dict, "v1_eval": v1_ref,
+                                "v2_post": best_prev_post, "v2_eval": best_prev_eval,
+                                "_pending_editor_text": str(best_prev_post.get("full_post", clean_content)),
+                            })
+                            st.toast(f"Giữ nguyên bản điểm cao hơn ({prev_score:.1f} vs {new_score:.1f}) để chống tụt điểm.", icon="🛡️")
+                        else:
+                            v1_score = float(v1_ref.get("overall_score", 0.0))
+                            delta = round(new_score - v1_score, 1)
+                            st.session_state.update({
+                                "v1_post": v1_post or base_dict, "v1_eval": v1_ref,
+                                "v2_post": refined, "v2_eval": refined_eval,
+                                "_pending_editor_text": str(refined.get("full_post", "")),
+                            })
+                            now_vn = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M:%S")
+                            save_experiment_record({
+                                "timestamp": now_vn, "platform": platform, "topic": topic_key,
+                                "article_title": src_title[:120],
+                                "score_v1": round(v1_score, 1), "score_v2": round(new_score, 1), "delta": delta,
+                            })
+                            st.toast(f"Đã tối ưu v2: {v1_score:.1f} → {new_score:.1f} ({delta:+.1f}đ)!", icon="🚀")
+                        st.rerun()
+                    except Exception as exc:
+                        logger.error("Lỗi tối ưu v2: %s", exc)
+                        st.error(f"Không thể tối ưu v2 lúc này: {exc}")
+
+        if not content.strip():
+            st.info("Bấm nút **✨ Biên Soạn Bài Đăng AI (v1)** ở cột trái để kích hoạt phân tích 4 trụ cột XAI.")
+            return
+
+        st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
+        render_clean_html(build_four_pillars_html(breakdown, breakdown_v1=v1_break))
+
+        hooks_str = ", ".join(metrics.get("hook_keywords", [])[:3]) or "Chưa có"
+        ctas_str = ", ".join(metrics.get("cta_keywords", [])[:3]) or "Chưa có"
         render_clean_html(
-            f'<div class="stat-mini-grid"><div class="stat-mini"><div class="stat-mini-label">📝 Độ dài thực tế</div>'
-            f'<div class="stat-mini-val">{int(metrics.get("word_count", 0))} từ</div></div>'
-            f'<div class="stat-mini"><div class="stat-mini-label">📐 Cosine bám tin gốc</div>'
-            f'<div class="stat-mini-val">{float(metrics.get("cosine_raw", 0.0)):.3f}</div></div></div>'
+            '<div class="telemetry-grid">'
+            f'<div class="telemetry-tile"><div class="telemetry-k">📝 Độ dài thực tế</div><div class="telemetry-v">{int(metrics.get("word_count", 0))} từ</div></div>'
+            f'<div class="telemetry-tile"><div class="telemetry-k">📐 Cosine bám tin gốc</div><div class="telemetry-v">{float(metrics.get("cosine_raw", 0.0)):.3f}</div></div>'
+            f'<div class="telemetry-tile"><div class="telemetry-k">⚡ Từ khóa Hook</div><div class="telemetry-v" title="{html.escape(hooks_str)}">{html.escape(hooks_str)}</div></div>'
+            f'<div class="telemetry-tile"><div class="telemetry-k">💬 Từ khóa CTA</div><div class="telemetry-v" title="{html.escape(ctas_str)}">{html.escape(ctas_str)}</div></div></div>'
         )
-        if has_txt:
-            render_clean_html('<div style="font-size:0.8rem;font-weight:700;color:#334155;margin:0.85rem 0 0.4rem;">📋 Phản Hồi Khắc Phục &amp; Điểm Mạnh (XAI Checklist)</div>')
-            for item in flaws:
-                render_clean_html(f'<div class="check-item flaw"><span class="check-icon">!</span><span>{html.escape(item)}</span></div>')
-            for item in passed:
-                render_clean_html(f'<div class="check-item ok"><span class="check-icon">✓</span><span>{html.escape(item)}</span></div>')
-            if v1_post and v2_post:
-                with st.expander("🔍 So sánh chi tiết văn bản trước (v1) và sau tối ưu (v2)", expanded=False):
-                    c1, c2 = st.columns(2, gap="small")
-                    with c1:
-                        st.markdown("**Bản nháp v1:**")
-                        st.caption(f"Hook: {v1_post.get('hook', '')}")
-                        st.caption(f"CTA: {v1_post.get('cta', '')}")
-                    with c2:
-                        st.markdown("**Bản tối ưu v2:**")
-                        st.caption(f"Hook: {v2_post.get('hook', '')}")
-                        st.caption(f"CTA: {v2_post.get('cta', '')}")
+
+        render_clean_html('<div style="margin-top:0.78rem;margin-bottom:0.35rem;"><div class="panel-title" style="font-size:0.94rem;">⚡ Phản Hồi XAI &amp; Khuyến Nghị</div></div>')
+        if score >= 85.0 and not flaws:
+            render_clean_html('<div class="grade-s-celebration">🏆 Tuyệt vời! Bài đăng đạt chuẩn <strong>Hạng S</strong> toàn diện — sẵn sàng xuất bản!</div>')
+        for f_txt in flaws:
+            render_clean_html(f'<div class="checklist-pill" style="background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;">💡 {html.escape(str(f_txt))}</div>')
+        if passed:
+            chips = "".join(f'<span class="passed-chip">✓ {html.escape(p)}</span>' for p in passed)
+            render_clean_html(f'<div class="passed-section-title">Tiêu chí đã đạt chuẩn ({len(passed)})</div><div class="passed-chips-wrap">{chips}</div>')
+
+        if prev_v1_eval and v2_post:
+            s1, s2 = float(prev_v1_eval.get("overall_score", 0.0)), score
+            d_tot = s2 - s1
+            pill_cls = "delta-pill-pos" if d_tot > 0 else "delta-pill-neutral"
+            render_clean_html(
+                '<div style="margin-top:0.65rem;padding-top:0.55rem;border-top:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">'
+                f'<strong style="font-size:0.84rem;color:#0F172A;">📊 Đối Chiếu v1 → v2</strong>'
+                f'<span class="{pill_cls}">{s1:.1f} → {s2:.1f} ({d_tot:+.1f} điểm)</span></div>'
+            )
 
 
 def render_experiment_lab_tab() -> None:
-    """Render Tab 3: Biểu đồ SVG tăng trưởng thực nghiệm, bảng lịch sử & xuất báo cáo CSV/Markdown."""
-    if "experiment_history" not in st.session_state:
-        st.session_state.experiment_history = load_experiment_history()
-    history = st.session_state.get("experiment_history", [])
-
+    """TAB 3: Nhật ký thực nghiệm, SVG trend v1 vs v2, bảng số liệu & xuất CSV/Markdown."""
+    history = load_experiment_history()
     with st.container(border=True):
-        c_head, c_clr = st.columns([9.2, 2.8], gap="small")
+        c_head, c_clr = st.columns([3.0, 0.8], gap="small")
         with c_head:
             render_clean_html(
-                '<div class="panel-title">📊 Phòng Thử Nghiệm &amp; Đối Chứng Định Lượng (v1 → v2)</div>'
-                '<div class="panel-subtitle">Lưu vết mọi chu kỳ tối ưu hóa tự động bằng vòng lặp phản hồi khép kín để phục vụ báo cáo khoa học</div>'
+                '<div class="panel-title">🧪 Phòng Thử Nghiệm &amp; Nhật Ký Thực Nghiệm</div>'
+                '<div class="panel-subtitle">Lưu vết định lượng mức cải thiện Δ Score qua từng lượt chạy để tổng hợp báo cáo thực nghiệm</div>'
             )
         with c_clr:
-            if history and st.button("🗑️ Xóa Lịch Sử Thử Nghiệm", type="secondary", key="btn_clear_experiments", width="stretch"):
+            if history and st.button("🗑️ Xóa nhật ký", key="btn_clear_history", width="stretch"):
                 clear_experiment_history()
-                st.session_state.experiment_history = []
-                st.toast("Đã xóa sạch lịch sử thực nghiệm.", icon="🗑️")
+                st.toast("Đã làm sạch nhật ký thực nghiệm!", icon="🗑️")
                 st.rerun()
 
         if not history:
-            st.info("Chưa có mẫu đối chứng nào được ghi nhận. Hãy vào **Tab 2**, nhấn **✨ Soạn Bài Viết Tối Ưu** (v1) sau đó nhấn **🚀 Tối Ưu Bài Đăng Tự Động Lên Hạng S (v2)** — hệ thống sẽ tự động lưu mẫu thực nghiệm vào đây.")
+            st.info("Chưa có lượt chạy tối ưu v1 → v2 nào được ghi nhận. Hãy sang Tab 2 biên soạn v1 và bấm tối ưu v2.")
             return
 
         n = len(history)
-        av1 = sum(float(r.get("score_v1", 0)) for r in history) / n
-        av2 = sum(float(r.get("score_v2", 0)) for r in history) / n
-        ad = sum(float(r.get("delta", 0)) for r in history) / n
-        s_cnt = sum(1 for r in history if r.get("grade_v2") == "S")
+        avg_v1 = sum(float(r.get("score_v1", r.get("v1_score", 0.0))) for r in history) / n
+        avg_v2 = sum(float(r.get("score_v2", r.get("v2_score", 0.0))) for r in history) / n
+        avg_d = sum(float(r.get("delta", 0.0)) for r in history) / n
         render_clean_html(
-            f'<div class="kpi-grid" style="margin-bottom:0.85rem;">'
-            f'<div class="kpi-card indigo"><div class="kpi-label">Tổng mẫu thử nghiệm</div><div class="kpi-main-row"><div class="kpi-value">{n}</div><div class="kpi-sub">Đạt Hạng S: {s_cnt}/{n}</div></div></div>'
-            f'<div class="kpi-card slate"><div class="kpi-label">Điểm TB Trước (v1)</div><div class="kpi-main-row"><div class="kpi-value">{av1:.1f}</div><div class="kpi-sub">/ 100 điểm</div></div></div>'
-            f'<div class="kpi-card emerald"><div class="kpi-label">Điểm TB Sau (v2)</div><div class="kpi-main-row"><div class="kpi-value">{av2:.1f}</div><div class="kpi-sub">/ 100 điểm</div></div></div>'
-            f'<div class="kpi-card amber"><div class="kpi-label">Tăng trưởng TB (Delta)</div><div class="kpi-main-row"><div class="kpi-value">{"+" if ad >= 0 else ""}{ad:.1f}đ</div><div class="kpi-sub-green">Hiệu quả vòng lặp XAI</div></div></div></div>'
+            '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.65rem;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:0.55rem 0.9rem;margin-top:0.25rem;">'
+            f'<span style="font-size:0.82rem;color:#334155;">Tổng cộng <strong>{n}</strong> lượt chạy tối ưu v1 → v2</span>'
+            '<div style="display:flex;align-items:center;gap:0.85rem;flex-wrap:wrap;font-family:\'JetBrains Mono\',monospace;font-size:0.82rem;">'
+            f'<span>TB v1: <strong>{avg_v1:.1f}đ</strong></span>'
+            f'<span style="color:#059669;">TB v2: <strong>{avg_v2:.1f}đ</strong></span>'
+            f'<span class="delta-pill-pos">Δ {avg_d:+.1f}đ</span></div></div>'
+        )
+
+    with st.container(border=True):
+        render_clean_html(
+            '<div class="panel-title">📈 Biểu Đồ Cải Thiện Điểm Số (v1 → v2)</div>'
+            '<div class="panel-subtitle">Đường nét đứt màu xanh thể hiện ngưỡng chuẩn Hạng S (85 điểm)</div>'
         )
         render_clean_html(build_experiment_trend_html(history))
 
+    with st.container(border=True):
+        render_clean_html(
+            '<div class="panel-title">📋 Bảng Số Liệu Đối Chứng &amp; Xuất File Báo Cáo</div>'
+            '<div class="panel-subtitle">Tải trực tiếp file CSV (Excel) hoặc Markdown để tổng hợp vào báo cáo đồ án</div>'
+        )
         rows = [
             {
-                "STT": i, "Thời gian": _format_record_time(r.get("timestamp", "")), "Nền tảng": str(r.get("platform", "facebook")).capitalize(),
-                "Chủ đề": r.get("topic", ""), "Điểm v1": round(float(r.get("score_v1", 0)), 1), "Điểm v2": round(float(r.get("score_v2", 0)), 1),
-                "Delta": f"{'+' if float(r.get('delta', 0)) >= 0 else ''}{float(r.get('delta', 0)):.1f}",
-                "Hạng v2": r.get("grade_v2", ""), "Cosine v2": round(float(r.get("cosine_v2", 0)), 3), "Tiêu đề tin gốc": str(r.get("title", ""))[:70],
+                "Lượt": i, "Thời gian": r.get("timestamp", ""), "Nền tảng": str(r.get("platform", "")).capitalize(),
+                "Chủ đề": r.get("topic", ""), "Tin nguồn": r.get("article_title", ""),
+                "Điểm v1": round(float(r.get("score_v1", r.get("v1_score", 0.0))), 1),
+                "Điểm v2": round(float(r.get("score_v2", r.get("v2_score", 0.0))), 1),
+                "Δ Cải thiện": f"{float(r.get('delta', 0.0)):+.1f}",
+                "Hạng v2": _get_grade_info(float(r.get("score_v2", r.get("v2_score", 0.0))))[0],
             }
-            for i, r in enumerate(history, 1)
+            for i, r in enumerate(history, start=1)
         ]
-        st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
         st.dataframe(rows, width="stretch", hide_index=True)
 
         buf = io.StringIO()

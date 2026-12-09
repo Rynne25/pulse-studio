@@ -8,92 +8,108 @@ import streamlit as st
 from app.components.utils import render_clean_html
 
 
-def render_masthead(current_step: int = 1) -> None:
-    """Render thanh đầu trang thương hiệu, tín hiệu LIVE, thanh tiến trình 3 bước & Popover công thức."""
+def render_studio_header(has_draft: bool, has_refined: bool) -> None:
+    """Render thanh đầu trang thương hiệu, đèn LIVE, thanh tiến trình 3 bước & Popover công thức."""
     now_str = datetime.now(timezone(timedelta(hours=7))).strftime("%H:%M · %d/%m/%Y")
-    steps = [(1, "1. Radar Xu Hướng"), (2, "2. Biên Tập AI"), (3, "3. Tối Ưu Hạng S")]
-    chips = []
-    for num, label in steps:
-        cls = "step-chip done" if num < current_step else ("step-chip active" if num == current_step else "step-chip")
-        chips.append(f'<span class="{cls}">{"✓ " if num < current_step else ""}{label}</span>')
-    stepper_html = '<span class="step-arrow">›</span>'.join(chips)
+    s1 = "done" if has_draft else "active"
+    s2 = "done" if has_refined else ("active" if has_draft else "")
+    s3 = "active" if has_refined else ""
+    c1, c2, c3 = ("✓" if has_draft else "1"), ("✓" if has_refined else "2"), "3"
 
-    col_left, col_right = st.columns([9.4, 2.6], gap="small")
-    with col_left:
-        render_clean_html(f"""
-        <div class="masthead-bar">
-            <div class="brand-group">
-                <div class="brand-logo">⚡</div>
-                <div>
-                    <div class="brand-title">THE PULSE STUDIO</div>
-                    <div class="brand-subtitle">Phân Tích Xu Hướng Mạng Xã Hội &amp; Tối Ưu Bài Đăng AI (Facebook · Threads)</div>
-                </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
-                <div class="stepper-bar">{stepper_html}</div>
-                <span class="live-badge"><span class="live-dot"></span>LIVE · {now_str}</span>
-            </div>
-        </div>""")
-    with col_right:
-        with st.popover("📐 Công thức chấm điểm", width="stretch"):
-            st.markdown("#### Cơ chế Đo lường Tường minh (XAI)")
-            st.latex(r"\text{Score} = 0.25\,H + 0.35\,S_{\text{cos}} + 0.20\,P + 0.20\,C")
+    col_brand, col_stepper, col_help = st.columns([2.2, 2.3, 0.85], gap="small")
+    with col_brand:
+        render_clean_html(
+            '<div style="display:flex;align-items:center;gap:0.7rem;padding:0.15rem 0;">'
+            '<div style="width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#4F46E5 0%,#0EA5E9 100%);display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-size:1.15rem;box-shadow:0 4px 12px rgba(79,70,229,0.28);flex-shrink:0;">⚡</div>'
+            '<div style="min-width:0;">'
+            '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">'
+            '<span style="font-family:\'Space Grotesk\',sans-serif;font-size:1.3rem;font-weight:700;color:#0F172A;letter-spacing:-0.025em;line-height:1.15;">The Pulse Studio</span>'
+            f'<span class="live-badge"><span class="live-dot"></span>LIVE · {now_str}</span>'
+            '</div>'
+            '<div style="font-size:0.78rem;color:#64748B;margin-top:2px;">Phân tích xu hướng NLP &amp; Tối ưu bài đăng mạng xã hội với Gemini 4 Hydrogen</div>'
+            '</div></div>'
+        )
+    with col_stepper:
+        render_clean_html(
+            '<div style="display:flex;justify-content:center;align-items:center;height:100%;padding-top:0.2rem;">'
+            '<div class="stepper-bar">'
+            f'<span class="step-pill {s1}">{c1}. Radar NLP</span><span class="step-arrow">›</span>'
+            f'<span class="step-pill {s2}">{c2}. Biên soạn v1</span><span class="step-arrow">›</span>'
+            f'<span class="step-pill {s3}">{c3}. Tối ưu v2</span>'
+            '</div></div>'
+        )
+    with col_help:
+        with st.popover("📐 Công thức XAI", width="stretch"):
             st.markdown(
-                "- **H (25%) — Hook mở đầu:** Câu hỏi nghi vấn, từ khóa gây tò mò & độ súc tích ≤ 15 từ.\n"
-                "- **S_cos (35%) — Độ bám tin gốc:** Độ tương đồng **Cosine Similarity** trên không gian **TF-IDF N-grams (1, 2)**.\n"
-                "- **P (20%) — Cấu trúc & Nhịp điệu:** Độ dài tối ưu theo nền tảng (*Facebook 75–220 từ*, *Threads 35–85 từ*).\n"
-                "- **C (20%) — Kêu gọi tương tác (CTA):** Từ khóa khuyến khích bình luận & câu hỏi mở `?`.\n\n"
-                "**Xếp hạng:** `S ≥ 85` · `A ≥ 70` · `B ≥ 50` · `C < 50`."
+                """
+                **Kiến trúc Khoa học Dữ liệu & Chấm điểm XAI**
+                - **Khai phá từ khóa:** `TF-IDF N-grams (1..3)` + lọc stopwords tiếng Việt
+                - **Điểm tổng hợp Viral (0–100):**
+                  - `25%` **Hook mở đầu** (câu hỏi, con số, từ khóa gây tò mò)
+                  - `35%` **Độ bám tin gốc** (`Cosine Similarity` TF-IDF bài viết vs bài báo)
+                  - `20%` **Cấu trúc & Nhịp điệu** (độ dài tối ưu nền tảng, phân đoạn)
+                  - `20%` **Kêu gọi tương tác CTA** (khơi gợi bình luận cuối bài)
+                - **Mốc Hạng S:** Tổng điểm **≥ 85.0 / 100**
+                """
             )
+    st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
 
 
 def render_kpi_ribbon(
-    articles: List[Dict[str, Any]],
     trend_data: Dict[str, Any],
+    articles: List[Dict[str, Any]],
     active_eval: Optional[Dict[str, Any]],
     v1_eval: Optional[Dict[str, Any]],
-    v2_eval: Optional[Dict[str, Any]],
-    experiment_history: List[Dict[str, Any]],
+    history: List[Dict[str, Any]],
 ) -> None:
-    """Render hàng 4 thẻ KPI tổng quan đồng bộ trạng thái thời gian thực."""
-    n_art = len(articles)
-    top_kw = trend_data.get("keywords", [])
-    top_kw_text = f"#{top_kw[0][0]}" if top_kw else "Đang phân tích"
-    src_name = articles[0].get("source", "Báo chí") if articles else "RSS Feed"
-
-    senti = trend_data.get("sentiment", {})
-    pos_pct, neg_pct = float(senti.get("positive", 50.0)), float(senti.get("negative", 0.0))
-    tone_label = trend_data.get("overall_tone", "Sôi động").split("/")[0].strip()
-
-    if active_eval and active_eval.get("overall_score", 0) > 0:
-        score_disp = f"{active_eval['overall_score']:.1f}"
-        grade = active_eval.get("grade", "B")
-        score_sub = (
-            f"Hạng {grade} · +{v2_eval['overall_score'] - v1_eval['overall_score']:.1f}đ (v2)"
-            if (v2_eval and v1_eval and active_eval is v2_eval)
-            else f"Hạng {grade} · Bản nháp v1"
-        )
-        score_cls = "kpi-sub-green" if grade in ("S", "A") else "kpi-sub"
+    """Hiển thị hàng 4 thẻ KPI tổng quan đồng bộ thời gian thực (Swiss Bento Light)."""
+    top_kws = trend_data.get("keywords") or trend_data.get("top_keywords") or []
+    if top_kws:
+        first = top_kws[0]
+        if isinstance(first, (tuple, list)) and len(first) >= 2:
+            top_kw_name, top_kw_score = str(first[0]), float(first[1])
+        else:
+            top_kw_name, top_kw_score = str(first.get("keyword", "")), float(first.get("score", 0.0))
     else:
-        score_disp, score_sub, score_cls = "—", "Chưa biên tập", "kpi-sub"
+        top_kw_name, top_kw_score = "Đang quét...", 0.0
 
-    n_exp = len(experiment_history)
-    if n_exp > 0:
-        avg_d = sum(float(r.get("delta", 0)) for r in experiment_history) / n_exp
-        exp_disp, exp_sub = f"{n_exp} mẫu", f"TB {'+' if avg_d >= 0 else ''}{avg_d:.1f}đ (v1→v2)"
+    sent = trend_data.get("sentiment", {})
+    pos_pct = float(sent.get("positive", sent.get("positive_pct", 0.0)))
+    neg_pct = float(sent.get("negative", sent.get("negative_pct", 0.0)))
+    neu_pct = float(sent.get("neutral", sent.get("neutral_pct", 0.0)))
+    dom_label, dom_pct, sent_accent = (
+        ("Tích cực", pos_pct, "#10B981") if pos_pct >= neg_pct and pos_pct >= neu_pct
+        else (("Tiêu cực", neg_pct, "#EF4444") if neg_pct >= pos_pct and neg_pct >= neu_pct else ("Trung tính", neu_pct, "#F59E0B"))
+    )
+
+    if active_eval and float(active_eval.get("overall_score", 0.0)) > 0:
+        cur_score = float(active_eval["overall_score"])
+        score_text = f"{cur_score:.1f}/100"
+        if v1_eval:
+            delta = cur_score - float(v1_eval.get("overall_score", 0.0))
+            score_sub, score_accent = f"v2 tối ưu ({delta:+.1f}đ so với v1)", ("#10B981" if cur_score >= 85 else "#4F46E5")
+        else:
+            score_sub, score_accent = ("Đạt chuẩn Hạng S (≥85đ)" if cur_score >= 85 else "Sẵn sàng tinh chỉnh v2"), ("#10B981" if cur_score >= 85 else "#4F46E5")
     else:
-        exp_disp, exp_sub = "0 mẫu", "Chưa đối chứng"
+        score_text, score_sub, score_accent = "—", "Chưa biên soạn ở Tab 2", "#94A3B8"
+
+    if history:
+        deltas = [float(r.get("delta", 0.0)) for r in history]
+        exp_val, exp_sub = f"{sum(deltas) / len(deltas):+.1f}đ", f"TB qua {len(history)} lượt thực nghiệm"
+    else:
+        exp_val, exp_sub = "0 lượt", "Chưa có dữ liệu đối chứng"
 
     cards = [
-        ("indigo", "📡 Tin Tức Quét Được", f"{n_art} bài", f"{src_name} · {top_kw_text[:22]}", "kpi-sub"),
-        ("emerald", "🎭 Sắc Thái Cộng Đồng", f"{pos_pct:.0f}% Tích cực", f"{tone_label} · {neg_pct:.0f}% Tranh cãi", "kpi-sub"),
-        ("amber", "🎯 Điểm Viral Hiện Tại", score_disp, score_sub, score_cls),
-        ("slate", "🧪 Thực Nghiệm Đối Chứng", exp_disp, exp_sub, "kpi-sub"),
+        ("#4F46E5", "Từ khóa dẫn đầu", "TF-IDF", top_kw_name, f"Trọng số {top_kw_score:.1f} · {len(articles)} bài báo"),
+        (sent_accent, "Sắc thái dư luận", "NLP", f"{dom_label} {dom_pct:.0f}%", f"+{pos_pct:.0f}% · −{neg_pct:.0f}% · ={neu_pct:.0f}%"),
+        (score_accent, "Điểm Viral hiện tại", "XAI", score_text, score_sub),
+        ("#6366F1", "Hiệu quả tối ưu Δ", "v1 → v2", exp_val, exp_sub),
     ]
     cards_html = "".join(
-        f'<div class="kpi-card {acc}"><div class="kpi-label">{lbl}</div>'
-        f'<div class="kpi-main-row"><div class="kpi-value">{html.escape(val)}</div>'
-        f'<div class="{scls}">{html.escape(sub)}</div></div></div>'
-        for acc, lbl, val, sub, scls in cards
+        f'<div class="kpi-card" style="--kpi-accent:{acc};">'
+        f'<div class="kpi-label"><span>{lbl}</span><span class="kpi-tag">{tag}</span></div>'
+        f'<div class="kpi-main-row"><div class="kpi-value" title="{html.escape(val)}">{html.escape(val)}</div>'
+        f'<div class="kpi-sub">{html.escape(sub)}</div></div></div>'
+        for acc, lbl, tag, val, sub in cards
     )
     render_clean_html(f'<div class="kpi-grid">{cards_html}</div>')

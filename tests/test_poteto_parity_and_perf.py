@@ -134,3 +134,98 @@ def test_router_url_cached_skips_redundant_probe_and_resets_on_conn_error(monkey
         with pytest.raises(RuntimeError, match="Lỗi kết nối"):
             generator.execute_chat_completion("http://127.0.0.1:20128/v1", "", ["m1"], [{"role": "user", "content": "hi"}])
     assert generator._CACHED_ROUTER_BASE_URL is None
+
+
+def test_app_entrypoint_syspath_when_app_dir_is_first():
+    """Simulate `streamlit run app/app.py` where app/ is sys.path[0] while project root is later in sys.path."""
+    code = (
+        "import pathlib, sys\n"
+        "root = pathlib.Path(r'd:\\pulse-studio').resolve()\n"
+        "sys.path.insert(0, str(root))\n"
+        "sys.path.insert(0, str(root / 'app'))\n"
+        "# Execute app/app.py top-level import block\n"
+        "src = (root / 'app' / 'app.py').read_text(encoding='utf-8').split('def main()')[0]\n"
+        "exec(compile(src, str(root / 'app' / 'app.py'), 'exec'), {'__file__': str(root / 'app' / 'app.py')})\n"
+        "print('OK')\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Streamlit entrypoint import failed: {proc.stderr}"
+    assert "OK" in proc.stdout
+
+
+def test_all_component_css_classes_exist_in_styles():
+    """Every non-iframe CSS class rendered by app/components/*.py must be defined in styles.py."""
+    import pathlib, re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    css = (root / "app" / "components" / "styles.py").read_text(encoding="utf-8")
+    defined = set(re.findall(r"\.([a-zA-Z_-][a-zA-Z0-9_-]*)", css))
+    for name in ("header.py", "editor.py", "curator.py", "charts.py", "utils.py"):
+        txt = (root / "app" / "components" / name).read_text(encoding="utf-8")
+        # Strip self-contained iframe HTML helper functions & <!DOCTYPE documents
+        non_iframe = txt.split("def _render_interactive_social_preview")[0].split("<!DOCTYPE")[0]
+        if name == "editor.py" and "def render_post_editor_panel" in txt:
+            non_iframe += "\n" + txt.split("def render_post_editor_panel", 1)[1]
+        used = {
+            tok
+            for m in re.findall(r'class="([^"]+)"', non_iframe)
+            for tok in m.split()
+            if "{" not in tok
+        }
+        missing = sorted(used - defined)
+        assert not missing, f"{name} references undefined CSS classes: {missing}"
+
+
+def test_full_v1_v2_click_flow_in_apptest(tmp_path, monkeypatch):
+    """Click real v1 generate and v2 refine buttons in AppTest; assert zero StreamlitAPIException."""
+    import pathlib
+    from streamlit.testing.v1 import AppTest
+    from app.components import curator as curator_mod
+
+    app_path = str(pathlib.Path(__file__).resolve().parent.parent / "app" / "app.py")
+    monkeypatch.setattr(curator_mod, "EXPERIMENT_HISTORY_PATH", tmp_path / "exp_hist.json")
+    sample_articles = [
+        {
+            "title": "Chip AI thế hệ mới bùng nổ hiệu năng tăng trưởng 300%",
+            "summary": "Thị trường bán dẫn công nghệ AI bùng nổ mạnh mẽ với hiệu năng vượt trội năm 2026.",
+            "link": "https://vnexpress.net/sample-ai",
+            "published_at": "Wed, 09 Dec 2026 09:00:00 +0700",
+            "source": "VnExpress",
+            "thumbnail_url": "https://example.com/thumb.jpg",
+        }
+    ]
+    v1_mock = {
+        "hook": "Chip AI thế hệ mới vừa ra mắt với con số 300%?",
+        "body": "Thị trường bán dẫn công nghệ AI đang bùng nổ mạnh mẽ với hiệu năng vượt trội năm 2026.",
+        "cta": "Bạn nghĩ sao về bước nhảy vọt này? Bình luận ngay bên dưới!",
+        "hashtags": ["#AI", "#CongNghe"],
+        "full_post": "Chip AI thế hệ mới vừa ra mắt với con số 300%?\n\nThị trường bán dẫn công nghệ AI đang bùng nổ mạnh mẽ với hiệu năng vượt trội năm 2026.\n\nBạn nghĩ sao về bước nhảy vọt này? Bình luận ngay bên dưới!",
+        "platform": "facebook",
+    }
+    v2_mock = {
+        "hook": "Bí mật đằng sau cú nhảy vọt 300% hiệu năng chip AI thế hệ mới 2026 là gì?",
+        "body": "Thị trường bán dẫn công nghệ AI bùng nổ mạnh mẽ với hiệu năng vượt trội chưa từng có. Các chuyên gia nhận định dòng chip AI thế hệ mới đang tái định hình toàn bộ hạ tầng điện toán và mở ra làn sóng ứng dụng thực chiến cho doanh nghiệp Việt trong năm 2026. Doanh nghiệp nào sớm nắm bắt xu hướng bán dẫn AI này sẽ tạo lợi thế dẫn đầu rõ rệt về tốc độ lẫn chi phí vận hành.",
+        "cta": "Theo bạn chip AI thế hệ mới sẽ thay đổi ngành nào đầu tiên? Hãy để lại bình luận chia sẻ góc nhìn của bạn ngay bên dưới!",
+        "hashtags": ["#ChipAI", "#BanDan"],
+        "full_post": "Bí mật đằng sau cú nhảy vọt 300% hiệu năng chip AI thế hệ mới 2026 là gì?\n\nThị trường bán dẫn công nghệ AI bùng nổ mạnh mẽ với hiệu năng vượt trội chưa từng có. Các chuyên gia nhận định dòng chip AI thế hệ mới đang tái định hình toàn bộ hạ tầng điện toán và mở ra làn sóng ứng dụng thực chiến cho doanh nghiệp Việt trong năm 2026. Doanh nghiệp nào sớm nắm bắt xu hướng bán dẫn AI này sẽ tạo lợi thế dẫn đầu rõ rệt về tốc độ lẫn chi phí vận hành.\n\nTheo bạn chip AI thế hệ mới sẽ thay đổi ngành nào đầu tiên? Hãy để lại bình luận chia sẻ góc nhìn của bạn ngay bên dưới!",
+        "platform": "facebook",
+    }
+    with (
+        patch("app.components.editor.fetch_trending_news", return_value=sample_articles),
+        patch("app.components.editor.generate_social_post", return_value=v1_mock),
+        patch("app.components.curator.refine_post", return_value=v2_mock),
+    ):
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.run()
+        assert not at.exception, f"Initial render raised: {at.exception}"
+
+        at.button(key="btn_script_action").click().run()
+        assert not at.exception, f"Generate v1 raised: {at.exception}"
+        assert at.session_state["v1_post"] is not None
+        assert at.session_state["v1_eval"]["overall_score"] > 0
+
+        at.button(key="btn_refine_v2").click().run()
+        assert not at.exception, f"Refine v2 raised: {at.exception}"
+        assert at.session_state["v2_post"] is not None
+        assert at.session_state["v2_eval"]["overall_score"] >= at.session_state["v1_eval"]["overall_score"]
+        assert len(curator_mod.load_experiment_history()) == 1

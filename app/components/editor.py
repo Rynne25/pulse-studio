@@ -15,239 +15,327 @@ from app.components.utils import is_valid_http_url, render_clean_html
 from src.ai.generator import generate_social_post
 from src.eval.scorer import evaluate_post
 from src.nlp.trends import extract_trending_topics
-from src.rss.scraper import clear_rss_cache, fetch_trending_news
+from src.rss.scraper import RSS_CONFIG, clear_rss_cache, fetch_trending_news
 
-logger = logging.getLogger("app.editor")
-
-TOPICS = {
-    "CongNghe": "💻 Công nghệ & Số hóa (GenK)",
-    "GiaiTri": "🎬 Giải trí & Showbiz (Kenh14)",
-    "KinhDoanh": "💼 Kinh doanh & Tài chính (VnExpress)",
-    "DoiSong": "🌿 Đời sống & Xã hội (Tuổi Trẻ)",
+logger = logging.getLogger(__name__)
+TOPIC_LABELS = {k: str(v.get("name", k)) for k, v in RSS_CONFIG.items()}
+DEFAULT_TOPIC_KEY = next(iter(RSS_CONFIG.keys()), "CongNghe")
+STYLE_OPTIONS = {
+    "viral": "🔥 Viral / Gây tò mò",
+    "chuyen_gia": "🧠 Chuyên gia / Phân tích sâu",
+    "hai_huoc": "😄 Hài hước / Đời thường",
 }
-PLATFORM_LABELS = {"facebook": "🔵 Facebook Post", "threads": "⚫ Threads Post"}
-STYLE_LABELS = {"trend": "🔥 Bắt Trend sôi động", "deep": "🧠 Phân tích chuyên sâu", "brief": "⚡ Tin vắn cô đọng"}
 
 
-def _format_vn_time(raw_time: str) -> str:
-    """Chuyển đổi chuỗi RFC-2822 từ RSS sang giờ Việt Nam (HH:MM · DD/MM)."""
+def _format_pub_time(raw_time: str) -> str:
     if not raw_time:
-        return "Vừa cập nhật"
+        return "Vừa xong"
     try:
         dt = parsedate_to_datetime(raw_time)
-        dt = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
-        return dt.astimezone(timezone(timedelta(hours=7))).strftime("%H:%M · %d/%m")
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone(timedelta(hours=7)))
+        return dt.strftime("%H:%M · %d/%m")
     except Exception:
-        m = re.search(r"(\d{1,2}\s+\w+\s+\d{4}\s+\d{2}:\d{2})", str(raw_time))
-        return m.group(1) if m else str(raw_time)[:16]
+        return raw_time[:16]
 
 
 def init_studio_state() -> None:
-    """Khởi tạo các khóa session_state cốt lõi."""
+    """Khởi tạo các khóa session_state cốt lõi dùng chung giữa 3 Tab."""
     defaults: Dict[str, Any] = {
-        "editorial_topic": "CongNghe", "cached_articles": {}, "trend_cache": {}, "selected_article_idx": 0,
-        "social_platform": "facebook", "editorial_style": "trend", "v1_post": None, "v1_eval": None,
-        "v2_post": None, "v2_eval": None, "active_draft_article": None, "editorial_editor_textarea": "", "preview_device": "desktop",
+        "editorial_topic": DEFAULT_TOPIC_KEY,
+        "selected_article_idx": 0,
+        "social_platform": "facebook",
+        "post_style": "viral",
+        "v1_post": None,
+        "v1_eval": None,
+        "v2_post": None,
+        "v2_eval": None,
+        "post_editor_text": "",
+        "active_draft_article": None,
+        "active_draft_topic": None,
+        "cached_articles": {},
+        "trend_cache": {},
     }
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
 
 
-def get_current_trend_context() -> Tuple[str, List[Dict[str, Any]], Dict[str, Any], Optional[Dict[str, Any]]]:
-    """Tải và đồng bộ danh sách bài báo RSS + kết quả phân tích NLP TF-IDF cho chuyên mục hiện hành."""
+def load_topic_data(topic_key: str, force_refresh: bool = False) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Tải RSS + chạy TF-IDF/Sentiment, lưu cache theo session & TTL."""
     init_studio_state()
-    topic_key = st.session_state.editorial_topic
-    if topic_key not in TOPICS:
-        topic_key = st.session_state.editorial_topic = "CongNghe"
+    if force_refresh:
+        clear_rss_cache()
+        st.session_state["cached_articles"].pop(topic_key, None)
+        st.session_state["trend_cache"].pop(topic_key, None)
 
-    articles = st.session_state.cached_articles.get(topic_key)
+    articles = st.session_state["cached_articles"].get(topic_key)
+    if articles is None:
+        articles = fetch_trending_news(topic=topic_key, limit=15)
+        st.session_state["cached_articles"][topic_key] = articles
+
+    trend_data = st.session_state["trend_cache"].get(topic_key)
+    if trend_data is None:
+        trend_data = extract_trending_topics(articles, top_n=8)
+        st.session_state["trend_cache"][topic_key] = trend_data
+    return articles, trend_data
+
+
+def get_current_trend_context() -> Tuple[str, List[Dict[str, Any]], Dict[str, Any], Optional[Dict[str, Any]]]:
+    """Trả về (topic_key, articles, trend_data, selected_article) đồng bộ xuyên suốt 3 Tab."""
+    init_studio_state()
+    topic_key = st.session_state.get("editorial_topic", DEFAULT_TOPIC_KEY)
+    if topic_key not in RSS_CONFIG:
+        topic_key = DEFAULT_TOPIC_KEY
+        st.session_state["editorial_topic"] = topic_key
+
+    articles, trend_data = load_topic_data(topic_key)
+    idx = int(st.session_state.get("selected_article_idx", 0))
     if not articles:
-        try:
-            articles = fetch_trending_news(topic=topic_key, limit=12)
-        except Exception as exc:
-            logger.warning("Lỗi cào tin %s: %s", topic_key, exc)
-            articles = []
-        st.session_state.cached_articles[topic_key] = articles
-        st.session_state.trend_cache[topic_key] = extract_trending_topics(articles, top_n=8)
-    elif topic_key not in st.session_state.trend_cache:
-        st.session_state.trend_cache[topic_key] = extract_trending_topics(articles, top_n=8)
-
-    idx = max(0, min(st.session_state.selected_article_idx, len(articles) - 1)) if articles else 0
-    st.session_state.selected_article_idx = idx
-    return topic_key, articles, st.session_state.trend_cache[topic_key], (articles[idx] if articles else None)
+        return topic_key, [], trend_data, None
+    if idx < 0 or idx >= len(articles):
+        idx = 0
+        st.session_state["selected_article_idx"] = 0
+    return topic_key, articles, trend_data, articles[idx]
 
 
-def render_trend_radar_tab(topic_key: str, articles: List[Dict[str, Any]], trend_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Render Tab 1: Radar Tin Tức Xu Hướng & Phân Tích NLP."""
+def render_trend_radar_tab(topic_key: str, articles: List[Dict[str, Any]], trend_data: Dict[str, Any]) -> None:
+    """TAB 1: Chọn chủ đề, Top từ khóa TF-IDF, Donut Sắc Thái & Bảng tin + Đọc nhanh."""
     with st.container(border=True):
-        col_head, col_ref = st.columns([9.5, 2.5], gap="small")
-        with col_head:
+        c_title, c_topic, c_refresh = st.columns([2.2, 1.35, 0.75], gap="small")
+        with c_title:
             render_clean_html(
                 '<div class="panel-title">📡 Radar Xu Hướng Báo Chí &amp; Mạng Xã Hội</div>'
                 '<div class="panel-subtitle">Theo dõi dòng tin tức thời gian thực và khai phá cụm chủ đề nóng bằng TF-IDF N-grams</div>'
             )
-        with col_ref:
-            if st.button("🔄 Làm Mới Tin RSS", type="secondary", key="btn_refresh_rss", width="stretch"):
-                clear_rss_cache()
-                st.session_state.cached_articles[topic_key] = []
-                st.toast("Đang tải lại dữ liệu mới nhất từ tòa soạn...", icon="🔄")
+        with c_topic:
+            keys = list(RSS_CONFIG.keys())
+            picked = st.selectbox(
+                "Lĩnh vực", options=keys, index=keys.index(topic_key) if topic_key in keys else 0,
+                format_func=lambda k: TOPIC_LABELS.get(k, k), label_visibility="collapsed", key="topic_selector_tab1",
+            )
+            if picked != topic_key:
+                st.session_state["editorial_topic"] = picked
+                st.session_state["selected_article_idx"] = 0
+                st.rerun()
+        with c_refresh:
+            if st.button("🔄 Làm mới RSS", key="btn_refresh_rss", width="stretch"):
+                load_topic_data(topic_key, force_refresh=True)
+                st.session_state["selected_article_idx"] = 0
+                st.toast("Đã cập nhật dòng tin RSS mới nhất!", icon="📡")
                 st.rerun()
 
-        keys = list(TOPICS.keys())
-        chosen = st.selectbox(
-            "Chuyên mục RSS báo chí", options=keys, index=keys.index(topic_key),
-            format_func=lambda k: TOPICS[k], key="topic_selector_tab1", label_visibility="collapsed",
+    col_kw, col_sent = st.columns([1.45, 1.0], gap="medium")
+    with col_kw, st.container(border=True):
+        render_clean_html(
+            '<div class="panel-title">🔥 Top Từ Khóa Xu Hướng (TF-IDF N-grams)</div>'
+            '<div class="panel-subtitle">Xếp hạng cụm từ ghép tiếng Việt nổi bật — rê chuột để xem chi tiết trọng số</div>'
         )
-        if chosen != topic_key:
-            st.session_state.editorial_topic, st.session_state.selected_article_idx = chosen, 0
-            st.rerun()
+        top_kws = trend_data.get("keywords") or trend_data.get("top_keywords") or []
+        if top_kws:
+            components.html(build_keywords_bi_html(top_kws), height=325, scrolling=False)
+        else:
+            st.info("Chưa đủ dữ liệu để trích xuất từ khóa TF-IDF.")
 
-    if not articles:
-        st.warning("Chưa tải được bài báo từ RSS. Vui lòng kiểm tra kết nối mạng hoặc nhấn Làm Mới Tin RSS.")
-        return None
+    with col_sent, st.container(border=True):
+        sent = trend_data.get("sentiment", {})
+        tone = html.escape(str(trend_data.get("overall_tone", "Trung lập")))
+        render_clean_html(
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">'
+            '<div><div class="panel-title">🎭 Phân Bố Sắc Thái Dư Luận</div>'
+            '<div class="panel-subtitle">Định lượng cảm xúc — rê chuột vào biểu đồ hoặc thẻ bên dưới</div></div>'
+            f'<span style="background:#EEF2FF;color:#4338CA;font-size:0.72rem;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid #C7D2FE;">{tone}</span></div>'
+        )
+        components.html(build_sentiment_bi_html(sent), height=300, scrolling=False)
 
-    col_kw, col_senti = st.columns([6.3, 5.7], gap="large")
-    with col_kw:
-        with st.container(border=True):
-            render_clean_html('<div class="panel-title">🔥 Top Từ Khóa Xu Hướng (TF-IDF N-grams)</div><div class="panel-subtitle">Trọng số xuất hiện trung bình trích xuất từ các bài báo nóng nhất</div>')
-            keywords = trend_data.get("keywords", [])
-            if keywords:
-                components.html(build_keywords_bi_html(keywords), height=max(248, len(keywords[:8]) * 36 + 26), scrolling=False)
-            else:
-                st.info("Chưa đủ cụm từ khóa nổi bật để vẽ biểu đồ.")
+    with st.container(border=True):
+        render_clean_html(
+            '<div class="panel-title">🗞️ Kho Bài Báo Xu Hướng &amp; Đọc Nhanh Nguồn Tin</div>'
+            '<div class="panel-subtitle">Bấm chọn trực tiếp một dòng trong bảng hoặc qua ô chọn nhanh — bài báo bên phải sẽ tự động đồng bộ sang Tab 2</div>'
+        )
+        if not articles:
+            st.warning("Chưa tải được bài báo nào từ nguồn RSS hiện tại.")
+            return
 
-    with col_senti:
-        with st.container(border=True):
-            tone_badge = html.escape(trend_data.get("overall_tone", "Sôi động"))
-            render_clean_html(f'<div class="panel-title">🎭 Phân Tích Sắc Thái Cộng Đồng</div><div class="panel-subtitle">Tông chủ đạo: <strong style="color:#0F172A;">{tone_badge}</strong></div>')
-            components.html(build_sentiment_bi_html(trend_data.get("sentiment", {})), height=275, scrolling=False)
-
-    st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
-    col_list, col_detail = st.columns([6.3, 5.7], gap="large")
-    with col_list:
-        with st.container(border=True):
-            render_clean_html(f'<div class="panel-title">📰 Dòng Tin Nóng Mới Nhất ({len(articles)} bài)</div><div class="panel-subtitle">Nhấn trực tiếp vào bất kỳ dòng tin nào để chọn làm ngữ cảnh cho Xưởng Biên Tập AI</div>')
-            feed_rows = [
-                {"#": i + 1, "Tiêu đề bài báo": a.get("title", ""), "Nguồn": a.get("source", ""), "Giờ đăng": _format_vn_time(a.get("published_at", ""))}
-                for i, a in enumerate(articles)
+        col_tbl, col_reader = st.columns([1.42, 1.0], gap="medium")
+        with col_tbl:
+            rows = [
+                {
+                    "STT": i,
+                    "Tiêu đề bài báo": a.get("title", ""),
+                    "Nguồn": a.get("source", ""),
+                    "Thời gian": _format_pub_time(str(a.get("published_at") or a.get("published") or "")),
+                }
+                for i, a in enumerate(articles, start=1)
             ]
-            ev = st.dataframe(
-                feed_rows, width="stretch", hide_index=True, height=345, on_select="rerun", selection_mode="single-row", key=f"rss_table_{topic_key}",
+            event = st.dataframe(
+                rows, width="stretch", hide_index=True, height=345, on_select="rerun", selection_mode="single-row",
                 column_config={
-                    "#": st.column_config.NumberColumn("#", width="small"),
+                    "STT": st.column_config.NumberColumn("#", width="small"),
                     "Tiêu đề bài báo": st.column_config.TextColumn("Tiêu đề bài báo", width="large"),
                     "Nguồn": st.column_config.TextColumn("Nguồn", width="small"),
-                    "Giờ đăng": st.column_config.TextColumn("Giờ đăng", width="small"),
+                    "Thời gian": st.column_config.TextColumn("Thời gian", width="small"),
                 },
+                key=f"news_table_{topic_key}",
             )
-            sel = ev.selection.rows if hasattr(ev, "selection") else []
-            if sel and 0 <= int(sel[0]) < len(articles) and int(sel[0]) != st.session_state.selected_article_idx:
-                st.session_state.selected_article_idx = int(sel[0])
+            sel_rows = event.selection.rows if event and hasattr(event, "selection") else []
+            if sel_rows and sel_rows[0] != st.session_state.get("selected_article_idx", 0):
+                st.session_state["selected_article_idx"] = int(sel_rows[0])
                 st.rerun()
 
-    selected_article = articles[st.session_state.selected_article_idx]
-    with col_detail:
-        with st.container(border=True):
-            render_clean_html('<div class="panel-title">🔎 Chi Tiết Tin Gốc Đang Chọn</div><div class="panel-subtitle">Tài liệu tham chiếu tính Cosine Similarity &amp; sinh nội dung AI</div>')
-            thumb, link = selected_article.get("thumbnail_url", ""), selected_article.get("link", "")
-            img_block = f'<img class="spotlight-img" src="{html.escape(thumb)}" alt="Thumbnail" onerror="this.style.display=\'none\'"/>' if is_valid_http_url(thumb) else ""
-            link_html = f'<a href="{html.escape(link)}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem;font-weight:700;color:#4F46E5;text-decoration:none;">Đọc bài gốc ↗</a>' if is_valid_http_url(link) else ""
-            render_clean_html(
-                f'<div class="spotlight-card">{img_block}<div class="spotlight-body">'
-                f'<div class="spotlight-meta"><span class="pill-badge">{html.escape(selected_article.get("source", "Báo chí"))}</span>'
-                f'<span>·</span><span>{html.escape(_format_vn_time(selected_article.get("published_at", "")))}</span><span>·</span><span>#{st.session_state.selected_article_idx + 1}</span></div>'
-                f'<div class="spotlight-title">{html.escape(selected_article.get("title", ""))}</div>'
-                f'<div class="spotlight-summary">{html.escape(selected_article.get("summary", "") or "Không có mô tả chi tiết.")}</div>'
-                f'<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #E2E8F0;padding-top:0.65rem;">'
-                f'<span style="font-size:0.75rem;color:#64748B;">Chuyển sang <strong>Tab 2</strong> để biên tập AI</span>{link_html}</div></div></div>'
+            cur_idx = int(st.session_state.get("selected_article_idx", 0))
+            picked_idx = st.selectbox(
+                "Chọn nhanh bài báo", options=list(range(len(articles))),
+                index=cur_idx if 0 <= cur_idx < len(articles) else 0,
+                format_func=lambda i: f"#{i + 1} · {articles[i].get('title', '')[:78]}",
+                label_visibility="collapsed", key=f"quick_pick_{topic_key}",
             )
-    return selected_article
+            if picked_idx != cur_idx:
+                st.session_state["selected_article_idx"] = int(picked_idx)
+                st.rerun()
+
+        with col_reader:
+            chosen_idx = int(st.session_state.get("selected_article_idx", 0))
+            art = articles[chosen_idx] if 0 <= chosen_idx < len(articles) else articles[0]
+            thumb = str(art.get("thumbnail_url", "") or "").strip()
+            thumb_html = f'<img class="source-reader-thumb" src="{html.escape(thumb)}" alt="Ảnh minh họa"/>' if is_valid_http_url(thumb) else ""
+            link = str(art.get("link", "") or "").strip()
+            src_name = html.escape(str(art.get("source", "RSS")))
+            pub_str = html.escape(_format_pub_time(str(art.get("published_at") or art.get("published") or "")))
+            link_html = (
+                f'<div style="display:flex;justify-content:flex-end;padding-top:0.2rem;">'
+                f'<a href="{html.escape(link)}" target="_blank" rel="noopener noreferrer" style="color:#4F46E5;text-decoration:none;font-weight:700;font-size:0.78rem;">Đọc bài báo gốc trên {src_name} ↗</a></div>'
+                if is_valid_http_url(link) else ""
+            )
+            render_clean_html(
+                '<div class="source-reader-card">'
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">'
+                f'<span class="source-badge-selected">✅ Tin nguồn #{chosen_idx + 1} · Đã đồng bộ Tab 2</span>'
+                f'<span style="font-size:0.74rem;color:#64748B;"><strong>{src_name}</strong> · {pub_str}</span></div>'
+                f'{thumb_html}'
+                f'<div class="article-quote-title" style="margin-bottom:0;">{html.escape(str(art.get("title", "")))}</div>'
+                f'<div class="article-quote-text">{html.escape(str(art.get("summary", "") or "Bài báo chưa có mô tả tóm tắt."))}</div>'
+                f'{link_html}</div>'
+            )
 
 
-def _render_interactive_social_preview(raw_content: str, platform: str, tags: List[str], thumb_url: str) -> None:
-    """Widget xem trước bài đăng tương tác (Desktop/Mobile, Sao chép, auto-resize iframe)."""
-    missing = [t for t in tags if t and t not in raw_content]
-    full_copy = f"{raw_content}\n\n{' '.join(missing)}".strip() if missing else raw_content
-    safe_body = html.escape(raw_content).replace("\n", "<br/>")
-    tags_html = f'<div class="tags">{" ".join(html.escape(t) for t in missing)}</div>' if missing else ""
-    img_html = f'<div class="media-box"><img src="{html.escape(thumb_url)}" alt="Ảnh minh họa" onload="syncHeight()" onerror="this.parentElement.style.display=\'none\';syncHeight()"/></div>' if is_valid_http_url(thumb_url) else ""
-    badge = "Facebook" if platform == "facebook" else "Threads"
-    sub_meta = "Vừa xong · 🌐 Công khai" if platform == "facebook" else "@trangtinxuhuong · Vừa xong"
-    actions = "<span>👍 Thích</span><span>💬 Bình luận</span><span>↗️ Chia sẻ</span>" if platform == "facebook" else "<span>❤️ Thích</span><span>💬 Trả lời</span><span>🔁 Đăng lại</span><span>↗️ Chia sẻ</span>"
-    copy_json = json.dumps(full_copy, ensure_ascii=True).replace("</", "<\\/")
-    need_col = len(raw_content) > 360 or raw_content.count("\n") >= 5
-    toggle = '<button class="more-btn" id="toggleBtn" onclick="toggleMore()">Xem thêm</button>' if need_col else ""
-    est_h = (520 if is_valid_http_url(thumb_url) else 255) + min(180, max(0, (len(raw_content) // 90) * 18))
+def _render_interactive_social_preview(content: str, platform: str, hashtags: List[str], image_url: str = "") -> None:
+    """Iframe HTML/JS xem trước bài đăng Facebook/Threads có chuyển Desktop/Mobile, Thích & Copy."""
+    clean = content.strip()
+    if not clean:
+        return
+    hash_str = " ".join(h if h.startswith("#") else f"#{h}" for h in (hashtags or []) if str(h).strip())
+    if hash_str and "#" not in clean:
+        full_copy, display = f"{clean}\n\n{hash_str}", clean
+    else:
+        full_copy, display, hash_str = clean, clean, ""
 
-    preview_html = (
-        """<!DOCTYPE html><html><head><meta charset="utf-8"/><style>*{box-sizing:border-box;font-family:'Plus Jakarta Sans',-apple-system,sans-serif}html,body{margin:0;padding:0;background:transparent;color:#0F172A;overflow:hidden}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}.mode-group{display:inline-flex;background:#F1F5F9;border:1px solid #E2E8F0;border-radius:10px;padding:3px;gap:3px}.mode-btn{border:none;background:transparent;color:#64748B;font-size:12px;font-weight:700;padding:5px 12px;border-radius:7px;cursor:pointer;transition:all .15s}.mode-btn.active{background:#FFF;color:#4F46E5;box-shadow:0 1px 2px rgba(15,23,42,.08)}.copy-btn{border:1px solid #C7D2FE;background:#EEF2FF;color:#4338CA;font-size:12px;font-weight:700;padding:6px 13px;border-radius:9px;cursor:pointer;transition:all .15s}.copy-btn:hover{background:#E0E7FF}.copy-btn.copied{background:#ECFDF5;border-color:#A7F3D0;color:#059669}.card-wrap{display:flex;justify-content:center;width:100%}.preview-card{width:100%;background:#FFF;border:1px solid #E2E8F0;border-radius:14px;padding:15px 16px 12px;box-shadow:0 2px 6px rgba(15,23,42,.04);transition:max-width .22s}.preview-card.mobile{max-width:375px;border-radius:18px;box-shadow:0 8px 24px rgba(15,23,42,.08)}.header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.author-row{display:flex;align-items:center;gap:10px}.avatar{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#4F46E5,#06B6D4);color:#FFF;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px}.name{font-weight:700;font-size:13.5px;color:#0F172A;line-height:1.25}.meta{font-size:11.5px;color:#64748B}.plat-pill{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;background:#EEF2FF;color:#4F46E5;border:1px solid #C7D2FE}.body-text{font-size:13.5px;line-height:1.65;color:#1E293B;word-break:break-word}.body-text.collapsed{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}.more-btn{margin-top:4px;border:none;background:none;padding:0;color:#4F46E5;font-weight:700;font-size:12.5px;cursor:pointer}.tags{margin-top:8px;color:#4F46E5;font-size:12.5px;font-weight:600}.media-box{margin-top:11px;border-radius:11px;overflow:hidden;border:1px solid #E2E8F0;background:#F8FAFC;display:flex;justify-content:center;align-items:center}.media-box img{width:100%;height:auto;max-height:360px;object-fit:contain;display:block;background:#F8FAFC}.preview-card.mobile .media-box img{max-height:260px}.actions{display:flex;justify-content:space-around;margin-top:12px;padding-top:9px;border-top:1px solid #F1F5F9;font-size:12px;font-weight:600;color:#64748B}</style></head><body>"""
-        f"""<div class="toolbar"><div class="mode-group"><button class="mode-btn active" id="btnDesk" onclick="setMode('desktop')">🖥️ Desktop</button><button class="mode-btn" id="btnMob" onclick="setMode('mobile')">📱 Mobile</button></div><button class="copy-btn" id="btnCopy" onclick="copyText()">📋 Sao chép bài đăng</button></div>"""
-        f"""<div class="card-wrap"><div class="preview-card" id="card"><div class="header"><div class="author-row"><div class="avatar">AI</div><div><div class="name">Trang Tin Xu Hướng</div><div class="meta">{html.escape(sub_meta)}</div></div></div><span class="plat-pill">{badge}</span></div><div class="{"body-text collapsed" if need_col else "body-text"}" id="bodyText">{safe_body}</div>{toggle}{tags_html}{img_html}<div class="actions">{actions}</div></div></div>"""
-        f"""<script>const COPY_TEXT={copy_json};function syncHeight(){{try{{const h=Math.ceil(document.documentElement.scrollHeight)+8;if(window.frameElement&&h>120){{window.frameElement.style.height=h+'px';window.frameElement.setAttribute('height',h);}}}}catch(e){{}}}}function setMode(m){{document.getElementById('card').classList.toggle('mobile',m==='mobile');document.getElementById('btnDesk').classList.toggle('active',m==='desktop');document.getElementById('btnMob').classList.toggle('active',m==='mobile');setTimeout(syncHeight,60);}}function toggleMore(){{const el=document.getElementById('bodyText'),btn=document.getElementById('toggleBtn');if(!el||!btn)return;const c=el.classList.toggle('collapsed');btn.textContent=c?'Xem thêm':'Thu gọn';setTimeout(syncHeight,30);}}async function copyText(){{const btn=document.getElementById('btnCopy');let ok=false;try{{if(navigator.clipboard&&window.isSecureContext){{await navigator.clipboard.writeText(COPY_TEXT);ok=true;}}}}catch(e){{}}if(!ok){{const ta=document.createElement('textarea');ta.value=COPY_TEXT;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{{ok=document.execCommand('copy');}}catch(e){{}}document.body.removeChild(ta);}}btn.textContent=ok?'✅ Đã sao chép bài đăng!':'⚠️ Không thể sao chép tự động';btn.classList.toggle('copied',ok);setTimeout(()=>{{btn.textContent='📋 Sao chép bài đăng';btn.classList.remove('copied');}},2200);}}window.addEventListener('load',()=>{{syncHeight();setTimeout(syncHeight,160);}});window.addEventListener('resize',syncHeight);</script></body></html>"""
+    body_html = html.escape(display).replace("\n", "<br/>")
+    hash_html = f'<div class="tags">{html.escape(hash_str)}</div>' if hash_str else ""
+    img_html = f'<div class="media-box"><img src="{html.escape(image_url)}" alt="preview"/></div>' if is_valid_http_url(image_url) else ""
+    is_fb = platform == "facebook"
+    accent, pname, handle = ("#1877F2", "Facebook Post", "The Pulse Studio · Vừa xong · 🌐") if is_fb else ("#0F172A", "Threads Post", "@thepulsestudio · Vừa xong")
+    copy_json = json.dumps(full_copy, ensure_ascii=False).replace("</", "<\\/")
+    height = 515 if img_html else 325
+
+    doc = (
+        f"""<!DOCTYPE html><html><head><meta charset="utf-8"/><style>*{{box-sizing:border-box;margin:0;padding:0;font-family:'Plus Jakarta Sans',-apple-system,sans-serif}}html,body{{background:transparent;color:#0F172A}}.toolbar{{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px}}.mode-group{{display:inline-flex;background:#F1F5F9;border-radius:8px;padding:2px;gap:2px}}.mode-btn,.copy-btn{{border:none;border-radius:7px;padding:5px 11px;font-size:11.5px;font-weight:700;cursor:pointer;transition:all .15s}}.mode-btn{{background:transparent;color:#475569}}.mode-btn.active{{background:#FFF;color:#0F172A;box-shadow:0 1px 3px rgba(15,23,42,.1)}}.copy-btn{{background:#EEF2FF;color:#4338CA}}.copy-btn:hover{{background:#E0E7FF}}.card-wrap{{display:flex;justify-content:center}}.preview-card{{width:100%;max-width:560px;background:#FFF;border:1px solid #E2E8F0;border-radius:14px;padding:14px 16px;box-shadow:0 4px 16px rgba(15,23,42,.06);transition:max-width .2s ease}}.preview-card.mobile{{max-width:345px}}.header{{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}}.author-row{{display:flex;align-items:center;gap:10px}}.avatar{{width:36px;height:36px;border-radius:999px;background:linear-gradient(135deg,{accent},#6366F1);color:#FFF;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px}}.name{{font-size:13.5px;font-weight:700;color:#0F172A}}.meta{{font-size:11px;color:#64748B}}.plat-pill{{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:#F1F5F9;color:{accent}}}.post-text{{font-size:13.5px;line-height:1.56;color:#1E293B;word-break:break-word}}.post-text.clamp{{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}}.more-btn{{border:none;background:transparent;color:{accent};font-size:12px;font-weight:700;cursor:pointer;margin-top:4px;display:none}}.tags{{margin-top:8px;font-size:12.5px;font-weight:600;color:{accent}}}.media-box{{margin-top:10px;border-radius:10px;overflow:hidden;border:1px solid #E2E8F0;max-height:220px}}.media-box img{{width:100%;height:220px;object-fit:cover;display:block}}.actions{{margin-top:12px;padding-top:9px;border-top:1px solid #F1F5F9;display:flex;justify-content:space-around;gap:6px}}.act{{border:none;background:transparent;color:#475569;font-size:12px;font-weight:600;padding:5px 10px;border-radius:8px;cursor:pointer}}.act:hover{{background:#F8FAFC;color:#0F172A}}.act.liked{{color:#E11D48}}</style></head><body>"""
+        f"""<div class="toolbar"><div class="mode-group"><button class="mode-btn active" id="mDesk">💻 Desktop</button><button class="mode-btn" id="mMob">📱 Mobile</button></div><button class="copy-btn" id="btnCopy">📋 Sao chép bài đăng</button></div>"""
+        f"""<div class="card-wrap"><div class="preview-card" id="card"><div class="header"><div class="author-row"><div class="avatar">P</div><div><div class="name">The Pulse Studio</div><div class="meta">{handle}</div></div></div><span class="plat-pill">{pname}</span></div><div class="post-text clamp" id="pt">{body_html}</div><button class="more-btn" id="moreBtn">Xem thêm</button>{hash_html}{img_html}<div class="actions"><button class="act" id="likeBtn">🤍 Thích <span id="lc">128</span></button><button class="act">💬 Bình luận 34</button><button class="act">↗️ Chia sẻ 19</button></div></div></div>"""
+        f"""<script>const COPY={copy_json};const card=document.getElementById('card'),mD=document.getElementById('mDesk'),mM=document.getElementById('mMob'),pt=document.getElementById('pt'),mb=document.getElementById('moreBtn'),lb=document.getElementById('likeBtn'),lc=document.getElementById('lc'),cp=document.getElementById('btnCopy');mD.onclick=()=>{{card.classList.remove('mobile');mD.classList.add('active');mM.classList.remove('active')}};mM.onclick=()=>{{card.classList.add('mobile');mM.classList.add('active');mD.classList.remove('active')}};if(pt.scrollHeight>pt.clientHeight+4){{mb.style.display='inline-block';mb.onclick=()=>{{const c=pt.classList.toggle('clamp');mb.textContent=c?'Xem thêm':'Thu gọn'}}}}let liked=false;lb.onclick=()=>{{liked=!liked;lb.classList.toggle('liked',liked);lc.textContent=liked?'129':'128';lb.firstChild.textContent=liked?'❤️ Đã thích ':'🤍 Thích '}};cp.onclick=async()=>{{try{{await navigator.clipboard.writeText(COPY);cp.textContent='✅ Đã sao chép!';setTimeout(()=>cp.textContent='📋 Sao chép bài đăng',1800)}}catch(e){{cp.textContent='⚠️ Không thể sao chép'}}}};</script></body></html>"""
     )
-    components.html(preview_html, height=est_h, scrolling=False)
+    components.html(doc, height=height, scrolling=False)
 
 
-def render_post_editor_panel(selected_article: Optional[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
-    """Render cột trái Tab 2: Cấu hình nền tảng/phong cách, nút AI viết bài & Live Social Preview."""
+def render_post_editor_panel(selected_article: Optional[Dict[str, Any]], topic_key: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """Cột trái Tab 2: chọn nền tảng & văn phong, tạo bài v1 từ AI, chỉnh sửa trực tiếp & Live Preview."""
+    if "_pending_editor_text" in st.session_state:
+        st.session_state["post_editor_text"] = str(st.session_state.pop("_pending_editor_text"))
+
     with st.container(border=True):
-        render_clean_html('<div class="panel-title">✍️ Xưởng Biên Tập Bài Đăng AI</div><div class="panel-subtitle">Chọn nền tảng xuất bản, biên soạn tự động từ Gemini 4 Hydrogen và kiểm soát dung lượng trực quan</div>')
-        if selected_article:
-            st.caption(f"📰 **Nguồn tin đang chọn:** {selected_article.get('title', '')[:95]}")
-            draft_art = st.session_state.get("active_draft_article")
-            if draft_art and str(st.session_state.get("editorial_editor_textarea", "")).strip():
-                d_key, s_key = draft_art.get("link") or draft_art.get("title", ""), selected_article.get("link") or selected_article.get("title", "")
-                if d_key and s_key and d_key != s_key:
-                    st.caption(f"📌 Đang giữ điểm bản nháp theo bài: *{str(draft_art.get('title', ''))[:75]}* (bấm **✨ Soạn Bài Viết Tối Ưu** để tạo bài mới cho tin vừa chọn).")
-        else:
-            st.info("Chưa có tin gốc nào được chọn. Hãy vào Tab 1 để tải RSS hoặc tự soạn thảo bên dưới.")
-
-        c_plat, c_style = st.columns([5, 7], gap="small")
-        with c_plat:
-            pkeys = list(PLATFORM_LABELS.keys())
-            platform = st.selectbox("Nền tảng mạng xã hội", options=pkeys, index=pkeys.index(st.session_state.social_platform) if st.session_state.social_platform in pkeys else 0, format_func=lambda k: PLATFORM_LABELS[k], key="editorial_platform_selector")
-            st.session_state.social_platform = platform
-        with c_style:
-            skeys = list(STYLE_LABELS.keys())
-            style = st.selectbox("Phong cách giọng văn", options=skeys, index=skeys.index(st.session_state.editorial_style) if st.session_state.editorial_style in skeys else 0, format_func=lambda k: STYLE_LABELS[k], key="editorial_style_selector")
-            st.session_state.editorial_style = style
-
-        if st.button("✨ Soạn Bài Viết Tối Ưu", type="primary", key="btn_script_action", width="stretch"):
-            if not selected_article:
-                st.warning("Vui lòng chọn 1 bài báo ở Tab 1 trước khi gọi AI biên tập.")
-            else:
-                with st.spinner(f"Đang biên soạn bài đăng {PLATFORM_LABELS[platform]} bằng Gemini 4 Hydrogen..."):
-                    try:
-                        res = generate_social_post(title=selected_article.get("title", ""), summary=selected_article.get("summary", ""), platform=platform, style=style)
-                        src_full = f"{selected_article.get('title', '')} {selected_article.get('summary', '')}".strip()
-                        res["_source_key"] = selected_article.get("link") or selected_article.get("title", "")
-                        st.session_state.v1_post = res
-                        st.session_state.v1_eval = evaluate_post(res, src_full, platform=platform)
-                        st.session_state.v2_post = st.session_state.v2_eval = None
-                        st.session_state.active_draft_article = {k: selected_article.get(k, "") for k in ("title", "summary", "link", "thumbnail_url", "source")}
-                        st.session_state.editorial_editor_textarea = res.get("full_post", "")
-                        st.toast(f"Đã biên soạn xong ({res.get('model_name', 'Gemini')})!", icon="✨")
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(f"Lỗi khi gọi AI Gateway: {exc}")
-
-        current_post = st.session_state.get("v2_post") or st.session_state.get("v1_post") or {}
-        content = st.text_area(
-            "Nội dung bài đăng (chỉnh sửa trực tiếp — điểm XAI tự động đồng bộ):", height=265, key="editorial_editor_textarea",
-            placeholder="Nhấn nút '✨ Soạn Bài Viết Tối Ưu' phía trên hoặc tự nhập bài đăng Facebook / Threads của bạn...",
-        )
-        wc, cc = len(content.split()), len(content)
-        lo, hi = (35, 85) if platform == "threads" else (75, 220)
-        bar_col = "#10B981" if lo <= wc <= hi else ("#F59E0B" if wc > 0 else "#CBD5E1")
         render_clean_html(
-            f'<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.75rem;color:#64748B;margin-top:-0.25rem;margin-bottom:0.35rem;">'
-            f'<span>Độ dài: <strong style="color:#0F172A;font-family:\'JetBrains Mono\',monospace;">{wc} từ</strong> · {cc} ký tự</span>'
-            f'<span>Ngưỡng vàng {platform.capitalize()}: <strong>{lo}–{hi} từ</strong></span></div>'
-            f'<div class="wc-bar-track"><div class="wc-bar-fill" style="width:{min(100, int((wc / hi) * 100))}%;background:{bar_col};"></div></div>'
+            '<div class="panel-title">✍️ Xưởng Biên Tập Bài Đăng AI</div>'
+            '<div class="panel-subtitle">Chọn nền tảng xuất bản, biên soạn tự động từ Gemini 4 Hydrogen và kiểm soát dung lượng trực quan</div>'
+        )
+        if not selected_article:
+            st.warning("Chưa có bài báo nguồn. Hãy quay lại Tab 1 để chọn một tin tức xu hướng.")
+            return "", None
+
+        art_title = html.escape(str(selected_article.get("title", "")))
+        art_src = html.escape(str(selected_article.get("source", "RSS")))
+        thumb = str(selected_article.get("thumbnail_url", "") or "").strip()
+        thumb_html = f'<img class="article-quote-thumb" src="{html.escape(thumb)}" alt="thumb"/>' if is_valid_http_url(thumb) else ""
+        render_clean_html(
+            '<div class="article-quote-card">'
+            f'{thumb_html}'
+            f'<div class="article-quote-body"><div class="article-quote-meta"><span>📰 Tin nguồn đang biên soạn</span><span>·</span><strong>{art_src}</strong></div>'
+            f'<div class="article-quote-title">{art_title}</div></div></div>'
+        )
+
+        col_plat, col_style = st.columns([1.0, 1.15], gap="small")
+        with col_plat:
+            cur_plat = st.session_state.get("social_platform", "facebook")
+            platform = st.radio(
+                "Nền tảng xuất bản", options=["facebook", "threads"], index=0 if cur_plat == "facebook" else 1,
+                format_func=lambda p: "📘 Facebook" if p == "facebook" else "🧵 Threads",
+                horizontal=True, label_visibility="collapsed", key="platform_radio_tab2",
+            )
+            st.session_state["social_platform"] = platform
+        with col_style:
+            style_keys = list(STYLE_OPTIONS.keys())
+            cur_style = st.session_state.get("post_style", "viral")
+            style = st.selectbox(
+                "Văn phong", options=style_keys, index=style_keys.index(cur_style) if cur_style in style_keys else 0,
+                format_func=lambda s: STYLE_OPTIONS[s], label_visibility="collapsed", key="style_select_tab2",
+            )
+            st.session_state["post_style"] = style
+
+        if st.button("✨ Biên Soạn Bài Đăng AI (v1)", type="primary", key="btn_script_action", width="stretch"):
+            with st.spinner("Gemini 4 Hydrogen đang biên soạn bản nháp v1..."):
+                try:
+                    v1_post = generate_social_post(
+                        title=str(selected_article.get("title", "")),
+                        summary=str(selected_article.get("summary", "")),
+                        platform=platform,
+                        style=style,
+                    )
+                    src_full = f"{selected_article.get('title', '')} {selected_article.get('summary', '')}".strip()
+                    v1_eval = evaluate_post(v1_post, src_full, platform=platform)
+                    st.session_state.update({
+                        "v1_post": v1_post, "v1_eval": v1_eval,
+                        "v2_post": None, "v2_eval": None,
+                        "_pending_editor_text": str(v1_post.get("full_post", "")),
+                        "active_draft_article": selected_article, "active_draft_topic": topic_key,
+                    })
+                    st.toast(f"Đã biên soạn v1 ({v1_eval.get('overall_score', 0.0):.1f}/100)!", icon="✨")
+                    st.rerun()
+                except Exception as exc:
+                    logger.error("Lỗi tạo bài v1: %s", exc)
+                    st.error(f"Không thể gọi AI lúc này: {exc}")
+
+        current_post = st.session_state.get("v2_post") or st.session_state.get("v1_post")
+        content = st.text_area(
+            "Nội dung bài đăng (chỉnh sửa trực tiếp — điểm XAI tự động cập nhật)",
+            height=225, placeholder="Bấm '✨ Biên Soạn Bài Đăng AI (v1)' hoặc tự nhập nội dung để Ban Giám Tuyển XAI chấm điểm...",
+            key="post_editor_text",
+        )
+        wc = len(re.findall(r"\b\w+\b", content)) if content.strip() else 0
+        lo, hi = (80, 180) if platform == "facebook" else (35, 85)
+        bar_col = "#10B981" if lo <= wc <= hi else ("#F59E0B" if wc > 0 else "#CBD5E1")
+        fill_pct = min(100.0, (wc / float(hi)) * 100.0) if hi else 0.0
+        render_clean_html(
+            '<div class="word-meter-wrap">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.75rem;color:#64748B;">'
+            f'<span>📝 Dung lượng: <strong style="color:#0F172A;">{wc} từ</strong></span>'
+            f'<span>Chuẩn {platform.title()}: <strong>{lo}–{hi} từ</strong></span></div>'
+            f'<div class="word-meter-bar-bg"><div class="word-meter-bar-fill" style="width:{fill_pct:.1f}%;background:{bar_col};"></div></div></div>'
         )
         if content.strip():
-            render_clean_html('<div style="font-size:0.78rem;font-weight:700;color:#475569;margin:0.85rem 0 0.45rem;text-transform:uppercase;letter-spacing:0.04em;">👁️ Xem Trước Bài Đăng Thực Tế</div>')
+            render_clean_html(
+                '<div style="margin-top:0.75rem;margin-bottom:0.3rem;">'
+                '<div class="panel-title">📱 Giao Diện Bài Đăng Thực Tế (Interactive Preview)</div>'
+                '<div class="panel-subtitle">Chuyển đổi khung nhìn Desktop/Mobile, tương tác nút Thích và sao chép bài viết</div></div>'
+            )
             p_art = st.session_state.get("active_draft_article") or selected_article
             _render_interactive_social_preview(content.strip(), platform, current_post.get("hashtags", []) if current_post else [], p_art.get("thumbnail_url", "") if isinstance(p_art, dict) else "")
     return content, current_post
