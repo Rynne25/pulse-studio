@@ -17,7 +17,7 @@ RSS 4 chuyên mục → TF-IDF N-grams (Từ khóa + Sắc thái) → Gemini 4 H
 | `app/app.py` | Điểm khởi chạy ứng dụng Streamlit (Header, KPI Ribbon & 3 Tabs) |
 | `app/components/styles.py` | Hệ thống CSS Swiss Bento Light & micro-interactions |
 | `app/components/header.py` | Thanh trạng thái LIVE, Stepper 3 bước, Popover công thức toán & 4 KPI Cards |
-| `app/components/charts.py` | Biểu đồ Altair (Bar, Donut, 4 Trụ Cột, Xu hướng Lab) & SVG (Gauge, Radar) |
+| `app/components/charts.py` | Biểu đồ HTML/SVG thuần (Bar, Donut, 4 Trụ Cột, Gauge, Radar & Xu hướng Lab — Zero Altair) |
 | `app/components/editor.py` | Tab 1 Radar RSS & Cột trái Tab 2 (Biên tập + Live Social Preview tương tác) |
 | `app/components/curator.py` | Cột phải Tab 2 (Giám tuyển XAI + Tối ưu v2) & Tab 3 (Nhật ký thực nghiệm) |
 | `app/components/utils.py` | Kiểm tra an toàn URL, render HTML sạch & hàm đánh giá trạng thái |
@@ -25,7 +25,7 @@ RSS 4 chuyên mục → TF-IDF N-grams (Từ khóa + Sắc thái) → Gemini 4 H
 | `src/nlp/trends.py` | Chuẩn hóa văn bản & khai phá từ khóa TF-IDF + sắc thái |
 | `src/ai/generator.py` | Giao tiếp API Gemini 4 Hydrogen, parser JSON tự phục hồi |
 | `src/eval/scorer.py` | Chấm điểm Viral đa tiêu chí 4 trụ cột & sinh danh sách khuyến nghị |
-| `tests/` | Bộ 72 ca kiểm thử tự động (Unit test & Sanity UI, 100% passed) |
+| `tests/` | Bộ 95 ca kiểm thử tự động (Unit test, Parity/Perf & Sanity UI, 100% passed) |
 
 ## Cài đặt & chạy ứng dụng
 

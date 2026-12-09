@@ -39,4 +39,6 @@ htmlcov/
 # Temporary & Word lock files
 ~$*
 *.tmp
+backups/
+
 
