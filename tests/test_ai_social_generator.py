@@ -107,6 +107,72 @@ class TestRefinePost:
             with pytest.raises(RuntimeError):
                 refine_post("bài cũ", ["Thiếu CTA"], platform="facebook")
 
+    def test_extract_missing_source_terms_finds_unmatched_bigrams_and_unigrams(self):
+        src = "NVIDIA ra mắt chip Blackwell B200 đạt hiệu năng 20 PFLOPS tại Việt Nam"
+        post = "Bài viết nói về phần cứng mới rất mạnh tại Việt Nam."
+        missing = generator.extract_missing_source_terms(src, post, max_terms=6)
+        joined = " ".join(missing).lower()
+        assert "blackwell" in joined
+        assert "nvidia" in joined or "b200" in joined
+        assert "việt nam" not in joined
+
+    def test_refine_low_cosine_injects_missing_keywords_and_tightens_fb_length(self):
+        captured = {}
+
+        def fake_exec(base_url, api_key, models, messages):
+            captured["system"] = messages[0]["content"]
+            captured["user"] = messages[1]["content"]
+            return json.dumps(FB_JSON), "ag/gemini-4-hydrogen-medium"
+
+        with patch.multiple(generator, detect_router_base_url=lambda: "http://x/v1", execute_chat_completion=fake_exec):
+            refine_post(
+                "Bài viết phân tích dài dòng nói chung chung về công nghệ mới.",
+                ["Độ bám tin gốc Cosine đạt 64.0/100"],
+                platform="facebook",
+                title="NVIDIA ra mắt chip Blackwell B200",
+                summary="Jensen Huang công bố kiến trúc Blackwell B200 tăng tốc AI gấp 4 lần.",
+                style="trend",
+                current_cosine_score=64.0,
+            )
+        assert "85-130 từ" in captured["system"]
+        assert "64.0/100" in captured["user"]
+        assert "Blackwell" in captured["user"]
+
+    def test_curator_classifier_flags_sub_85_cosine_instead_of_marking_passed(self):
+        from app.components.curator import _classify_checklist_with_scores
+
+        checklist = [
+            "Hook mở đầu hoàn hảo!",
+            "Bám sát chủ đề chính của bài báo.",
+            "Độ dài lý tưởng cho Facebook (177 từ), tối ưu tỷ lệ đọc hết (Dwell Time).",
+            "Kêu gọi tương tác rõ ràng.",
+        ]
+        breakdown = {
+            "hook_score": 100.0,
+            "trend_similarity_score": 64.0,
+            "pacing_score": 100.0,
+            "cta_score": 100.0,
+        }
+        metrics = {"cosine_raw": 0.401}
+        source = "NVIDIA ra mắt chip Blackwell B200 tại hội nghị GTC 2026"
+        post = "Thị trường công nghệ hôm nay có nhiều biến động lớn."
+
+        flaws, passed, missing = _classify_checklist_with_scores(
+            checklist, breakdown, metrics, source, post, platform="facebook"
+        )
+        assert any("Cosine đạt 64.0/100" in f for f in flaws)
+        assert not any("Bám sát chủ đề chính" in p for p in passed)
+        assert len(missing) > 0
+
+        # Ensure <50 cosine does not produce duplicate cosine flaw lines and respects threads length hint
+        low_checklist = ["Bài viết hơi xa rời các từ khóa cốt lõi của bài báo nguồn."]
+        low_breakdown = {**breakdown, "trend_similarity_score": 40.0}
+        low_flaws, _, _ = _classify_checklist_with_scores(
+            low_checklist, low_breakdown, {"cosine_raw": 0.25}, "AI chip mới", "AI chip mới rất hay", platform="threads"
+        )
+        assert len(low_flaws) == 1
+        assert "45-70 từ (Threads)" in low_flaws[0]
+
 
 class TestParserEdgeCases:
     @pytest.mark.parametrize(

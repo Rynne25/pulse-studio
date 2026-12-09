@@ -9,12 +9,12 @@ import html
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 
 import pandas as pd
 import streamlit as st
 
-from src.ai.generator import refine_post
+from src.ai.generator import extract_missing_source_terms, refine_post
 from src.eval.scorer import evaluate_post
 from app.components.utils import (
     render_clean_html,
@@ -113,6 +113,57 @@ def format_markdown_report(history: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _classify_checklist_with_scores(
+    checklist: List[str],
+    breakdown: Dict[str, Any],
+    metrics: Dict[str, Any],
+    source_full: str,
+    clean_content: str,
+    platform: str = "facebook",
+) -> Tuple[List[str], List[str], List[str]]:
+    """Phân loại mục cần khắc phục vs đạt chuẩn có đối chiếu điểm số thực tế (tránh nuốt cảnh báo Cosine < 85đ)."""
+    flaws: List[str] = []
+    passed: List[str] = []
+    trend_score = float(breakdown.get("trend_similarity_score", 0.0))
+    cos_raw = float(metrics.get("cosine_raw", 0.0))
+    has_cosine_override = bool(clean_content.strip() and source_full.strip() and trend_score < 85.0)
+    missing_terms = (
+        extract_missing_source_terms(source_full, clean_content, max_terms=8)
+        if has_cosine_override
+        else []
+    )
+
+    for item in checklist:
+        low = str(item).lower()
+        is_cosine_item = (
+            ("bám sát" in low and ("bài báo" in low or "tin thời sự" in low))
+            or "xa rời các từ khóa cốt lõi" in low
+        )
+        if is_cosine_item and has_cosine_override:
+            continue
+        if is_positive_feedback(item):
+            passed.append(item)
+        else:
+            flaws.append(item)
+
+    if has_cosine_override:
+        if missing_terms:
+            terms_preview = ", ".join(missing_terms[:6])
+            cosine_tip = (
+                f"Độ bám tin gốc Cosine đạt {trend_score:.1f}/100 ({cos_raw:.3f}, mục tiêu >=85đ): "
+                f"chèn nguyên văn các cụm từ khóa gốc ({terms_preview}) và rút gọn câu bình luận ngoài lề."
+            )
+        else:
+            target_len = "85-130 từ (Facebook)" if platform == "facebook" else "45-70 từ (Threads)"
+            cosine_tip = (
+                f"Độ bám tin gốc Cosine đạt {trend_score:.1f}/100 ({cos_raw:.3f}, mục tiêu >=85đ) do bài dài làm loãng từ khóa gốc: "
+                f"giữ nguyên văn cụm từ/số liệu tin gốc và cô đọng bài về khoảng {target_len}."
+            )
+        flaws.insert(0, cosine_tip)
+
+    return flaws, passed, missing_terms
+
+
 def render_curator_panel(
     content: str,
     selected_article: Optional[Dict[str, Any]],
@@ -203,9 +254,14 @@ def render_curator_panel(
                             st.session_state.v1_post = post_data or {"full_post": clean_content, "platform": platform}
                             st.session_state.v1_eval = baseline_eval
 
-                        flaws_for_ai = [it for it in checklist if not is_positive_feedback(it)]
+                        flaws_for_ai, _, missing_terms = _classify_checklist_with_scores(
+                            checklist, breakdown, metrics, source_full, clean_content, platform=platform
+                        )
                         if not flaws_for_ai:
                             flaws_for_ai = checklist
+
+                        current_trend_score = float(breakdown.get("trend_similarity_score", 0.0))
+                        prev_score = float(active_eval.get("overall_score", 0.0))
 
                         v2_res = refine_post(
                             original_post=clean_content,
@@ -214,9 +270,19 @@ def render_curator_panel(
                             title=source_title,
                             summary=source_summary,
                             style=style,
+                            current_cosine_score=current_trend_score,
+                            missing_keywords=missing_terms,
                         )
                         v2_res["_source_key"] = (draft_article.get("link") or source_title) if draft_article else ""
                         v2_eval_res = evaluate_post(v2_res, source_full, platform=platform)
+
+                        new_score = float(v2_eval_res.get("overall_score", 0.0))
+                        new_trend_score = float(
+                            v2_eval_res.get("breakdown", {}).get("trend_similarity_score", 0.0)
+                        )
+                        is_regression = (new_score < prev_score) or (
+                            new_score == prev_score and new_trend_score < current_trend_score
+                        )
 
                         if draft_article and not st.session_state.get("active_draft_article"):
                             st.session_state.active_draft_article = {
@@ -226,29 +292,36 @@ def render_curator_panel(
                                 "thumbnail_url": draft_article.get("thumbnail_url", ""),
                                 "topic": draft_topic,
                             }
-                        st.session_state.v2_post = v2_res
-                        st.session_state.v2_eval = v2_eval_res
-                        st.session_state.current_post_data = v2_res
-                        st.session_state["_pending_editor_text"] = v2_res.get("full_post", "")
 
                         score_v1 = float(baseline_eval.get("overall_score", 0.0))
-                        score_v2 = float(v2_eval_res.get("overall_score", 0.0))
-                        delta = round(score_v2 - score_v1, 1)
+                        if is_regression:
+                            st.toast(
+                                f"Bản mới ({new_score:.1f}đ, Cosine {new_trend_score:.0f}đ) không vượt bản hiện tại ({prev_score:.1f}đ, Cosine {current_trend_score:.0f}đ) — đã giữ nguyên bản tốt hơn.",
+                                icon="🛡️",
+                            )
+                        else:
+                            st.session_state.v2_post = v2_res
+                            st.session_state.v2_eval = v2_eval_res
+                            st.session_state.current_post_data = v2_res
+                            st.session_state["_pending_editor_text"] = v2_res.get("full_post", "")
 
-                        record = {
-                            "timestamp": datetime.now(VN_TZ).strftime("%Y-%m-%d %H:%M:%S"),
-                            "topic": draft_topic,
-                            "article_title": (source_title or "Bài viết tùy chỉnh")[:60],
-                            "platform": platform,
-                            "score_v1": score_v1,
-                            "score_v2": score_v2,
-                            "delta": delta,
-                        }
-                        st.session_state.experiment_history.append(record)
-                        save_experiment_record(record)
+                            score_v2 = new_score
+                            delta = round(score_v2 - score_v1, 1)
 
-                        st.toast(f"Đã tối ưu lên v2! Điểm: {score_v1} → {score_v2} ({delta:+.1f})", icon="⚡")
-                        st.rerun()
+                            record = {
+                                "timestamp": datetime.now(VN_TZ).strftime("%Y-%m-%d %H:%M:%S"),
+                                "topic": draft_topic,
+                                "article_title": (source_title or "Bài viết tùy chỉnh")[:60],
+                                "platform": platform,
+                                "score_v1": score_v1,
+                                "score_v2": score_v2,
+                                "delta": delta,
+                            }
+                            st.session_state.experiment_history.append(record)
+                            save_experiment_record(record)
+
+                            st.toast(f"Đã tối ưu lên v2! Điểm: {score_v1} → {score_v2} ({delta:+.1f})", icon="⚡")
+                            st.rerun()
                     except Exception as exc:
                         st.error(f"Lỗi trong quá trình tối ưu khép kín: {exc}")
 
@@ -283,8 +356,9 @@ def render_curator_panel(
             """
         )
 
-        flaws = [it for it in checklist if not is_positive_feedback(it)]
-        passed = [it for it in checklist if is_positive_feedback(it)]
+        flaws, passed, _ = _classify_checklist_with_scores(
+            checklist, breakdown, metrics, source_full, clean_content, platform=platform
+        )
 
         render_clean_html(
             """

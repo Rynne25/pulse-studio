@@ -8,8 +8,11 @@ import logging
 import os
 import re
 import socket
+import unicodedata
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
+
+from src.eval.scorer import VIETNAMESE_STOPWORDS
 
 import requests
 from dotenv import load_dotenv
@@ -324,6 +327,67 @@ REFINE_STYLE_RULES = {
 }
 
 
+_WORD_TOKEN_RE = re.compile(r"(?u)\b\w\w+\b")
+_STOPWORD_SET = {unicodedata.normalize("NFC", w).lower() for w in VIETNAMESE_STOPWORDS}
+
+
+def extract_missing_source_terms(source_text: str, post_text: str, max_terms: int = 10) -> List[str]:
+    """Trích xuất các cụm 2 từ (bigram) và từ đơn cốt lõi trong tin gốc chưa xuất hiện nguyên văn ở bài đăng."""
+    src_norm = unicodedata.normalize("NFC", str(source_text or "")).strip()
+    if not src_norm or max_terms <= 0:
+        return []
+
+    post_norm = unicodedata.normalize("NFC", str(post_text or "")).lower()
+    post_tokens = set(_WORD_TOKEN_RE.findall(post_norm))
+
+    raw_tokens = _WORD_TOKEN_RE.findall(src_norm)
+    content_tokens: List[Tuple[str, str]] = [
+        (tok, tok.lower())
+        for tok in raw_tokens
+        if tok.lower() not in _STOPWORD_SET
+    ]
+
+    selected: List[str] = []
+    seen_lower: set[str] = set()
+
+    # Ưu tiên cụm 2 từ (bigram) chưa xuất hiện nguyên văn trong bài đăng
+    for idx in range(len(content_tokens) - 1):
+        orig_a, low_a = content_tokens[idx]
+        orig_b, low_b = content_tokens[idx + 1]
+        bigram_low = f"{low_a} {low_b}"
+        if bigram_low in seen_lower or bigram_low in post_norm:
+            continue
+        if low_a not in post_tokens or low_b not in post_tokens:
+            seen_lower.add(bigram_low)
+            selected.append(f"{orig_a} {orig_b}")
+            if len(selected) >= max_terms:
+                return selected
+
+    # Bổ sung từ đơn cốt lõi còn thiếu (ưu tiên số liệu, tên riêng viết hoa, từ dài)
+    missing_unigrams: List[Tuple[int, int, str, str]] = []
+    seen_uni: set[str] = set()
+    for pos, (orig, low) in enumerate(content_tokens):
+        if low in post_tokens or low in seen_uni:
+            continue
+        if any(low in s.lower().split() for s in selected):
+            continue
+        seen_uni.add(low)
+        has_digit = any(ch.isdigit() for ch in orig)
+        is_cap = orig[0].isupper()
+        priority = (0 if has_digit else (1 if is_cap else 2), -len(orig), pos)
+        missing_unigrams.append((priority[0], priority[1], orig, low))
+
+    missing_unigrams.sort(key=lambda item: (item[0], item[1]))
+    for _, _, orig, low in missing_unigrams:
+        if low not in seen_lower:
+            seen_lower.add(low)
+            selected.append(orig)
+            if len(selected) >= max_terms:
+                break
+
+    return selected
+
+
 def refine_post(
     original_post: str,
     feedback_checklist: List[str],
@@ -331,6 +395,8 @@ def refine_post(
     title: str = "",
     summary: str = "",
     style: str = "trend",
+    current_cosine_score: Optional[float] = None,
+    missing_keywords: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Tối ưu hóa bài đăng v1 → v2 theo danh sách phản hồi XAI, giữ đúng phong cách đã chọn."""
     plat = _norm_platform(platform)
@@ -343,22 +409,63 @@ def refine_post(
     fb_lines = [f"- {str(it).strip()[:300]}" for it in (feedback_checklist or []) if str(it).strip()]
     fb_text = "\n".join(fb_lines) or "- Tối ưu Hook (<15 từ, '?'), bám sát tin gốc và bổ sung CTA câu hỏi mở."
 
-    length_rule = style_cfg["fb_len"] if plat == "facebook" else "40-78 từ súc tích (tính cả 1-2 hashtag ngắn)"
+    needs_cosine_boost = (
+        (current_cosine_score is not None and float(current_cosine_score) < 85.0)
+        or any(
+            any(cue in str(it).lower() for cue in ("cosine", "xa rời", "bám tin"))
+            for it in (feedback_checklist or [])
+        )
+    )
+
+    source_combined = f"{clean_t} {clean_s}".strip()
+    if missing_keywords is not None:
+        missing_terms = [str(t).strip() for t in missing_keywords if str(t).strip()][:10]
+    elif source_combined:
+        missing_terms = extract_missing_source_terms(source_combined, clean_orig, max_terms=10)
+    else:
+        missing_terms = []
+
+    if plat == "facebook":
+        length_rule = (
+            "85-130 từ súc tích (chia 3 đoạn gọn, đạt 100đ Cấu trúc 75-220 từ và tăng mật độ từ khóa gốc cho Cosine)"
+            if needs_cosine_boost
+            else style_cfg["fb_len"]
+        )
+    else:
+        length_rule = "40-78 từ súc tích (tính cả 1-2 hashtag ngắn)"
+
+    preserve_rule = (
+        "Hãy nâng cấp bản nháp v1 thành bản tối ưu v2 đạt chuẩn Hạng S (>=85đ): giữ đúng giọng văn/phong cách của v1, ĐƯỢC PHÉP cắt gọn các câu bình luận ngoài lề và đưa trực tiếp nguyên văn các cụm từ khóa của tin gốc vào Hook và Body để kéo điểm Độ bám tin (Cosine) lên >=85đ:"
+        if needs_cosine_boost
+        else "Hãy nâng cấp bản nháp v1 thành bản tối ưu v2 chỉ sửa các điểm yếu trong danh sách phản hồi để đạt chuẩn Hạng S (>=85đ), đồng thời giữ nguyên thân bài, lập luận và chất văn của v1:"
+    )
+
     system_prompt = (
         f"Bạn là Chuyên gia Tối ưu Nội Dung {plat.upper()}.\n"
         f"PHONG CÁCH BẮT BUỘC GIỮ NGUYÊN ({clean_style.upper()}): {style_cfg['voice']}\n"
-        "Hãy nâng cấp bản nháp v1 thành bản tối ưu v2 chỉ sửa các điểm yếu trong danh sách phản hồi để đạt chuẩn Hạng S (>=85đ), đồng thời giữ nguyên thân bài, lập luận và chất văn của v1:\n"
+        f"{preserve_rule}\n"
         f"1. HOOK (<15 từ): Giữ thật gọn 8-14 từ, kết thúc bằng '?' và dùng tự nhiên một từ khóa hợp phong cách trong ({style_cfg['hook_cues']}).\n"
-        "2. ĐỘ BÁM TIN (35% điểm số): Giữ nguyên chính xác các tên riêng, thuật ngữ chuyên môn, cụm từ khóa và số liệu từ Tiêu đề & Tóm tắt tin gốc; không thay thế bằng từ đồng nghĩa mơ hồ.\n"
+        "2. ĐỘ BÁM TIN (35% điểm số): BẮT BUỘC giữ nguyên văn (verbatim) các tên riêng, thuật ngữ, cụm từ khóa và số liệu từ Tiêu đề & Tóm tắt tin gốc; tuyệt đối KHÔNG thay thế bằng từ đồng nghĩa và hạn chế thêm câu lan man không chứa từ khóa gốc.\n"
         f"3. CẤU TRÚC & ĐỘ DÀI: Tổng bài đăng (full_post) nằm trong khoảng {length_rule}.\n"
         f"4. CTA: Kết thúc bằng câu hỏi mở có dấu '?' hợp phong cách, chứa cụm kêu gọi tương tác tự nhiên ({style_cfg['cta_cues']}).\n"
         "Trả về DUY NHẤT 1 khối JSON:\n"
         '{"hook":"...?","body":"...","cta":"...?","hashtags":["#tintuc","#xuhuong"],"full_post":"..."}'
     )
+    missing_block = ""
+    if missing_terms:
+        missing_block = (
+            "\n\nCác cụm từ khóa tin gốc đang THIẾU (bắt buộc chèn nguyên văn tự nhiên vào bài):\n"
+            + ", ".join(missing_terms)
+        )
+    cosine_hint = (
+        f"\nĐiểm Độ bám tin Cosine hiện tại: {float(current_cosine_score):.1f}/100 (mục tiêu >= 85.0/100)."
+        if current_cosine_score is not None
+        else ""
+    )
     user_prompt = (
         f"Bản nháp hiện tại (v1):\n{clean_orig}\n\n"
-        f"Danh sách phản hồi cần khắc phục:\n{fb_text}\n\n"
-        f"Tin gốc (giữ nguyên tên riêng & số liệu):\nTiêu đề: {clean_t}\nTóm tắt: {clean_s}"
+        f"Danh sách phản hồi cần khắc phục:\n{fb_text}{cosine_hint}{missing_block}\n\n"
+        f"Tin gốc (giữ nguyên tên riêng, cụm từ khóa & số liệu):\nTiêu đề: {clean_t}\nTóm tắt: {clean_s}"
     )
     messages = [
         {"role": "system", "content": system_prompt},
