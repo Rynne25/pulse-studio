@@ -406,6 +406,7 @@ def test_social_preview_enables_dynamic_resize_and_scrolling_when_expanded():
     assert captured["scrolling"] is True
     assert "syncHeight" in captured["doc"]
     assert "window.frameElement" in captured["doc"]
+    assert "stElementContainer" in captured["doc"]
     assert "ResizeObserver" in captured["doc"]
     assert 'referrerpolicy="no-referrer"' in captured["doc"]
 
