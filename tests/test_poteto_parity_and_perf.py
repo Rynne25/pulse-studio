@@ -229,3 +229,97 @@ def test_full_v1_v2_click_flow_in_apptest(tmp_path, monkeypatch):
         assert at.session_state["v2_post"] is not None
         assert at.session_state["v2_eval"]["overall_score"] >= at.session_state["v1_eval"]["overall_score"]
         assert len(curator_mod.load_experiment_history()) == 1
+
+
+def test_style_preserved_from_editor_through_v2_refine(tmp_path, monkeypatch):
+    """Selecting 'deep' or 'brief' in Tab 2 must be forwarded verbatim to generate_social_post AND refine_post."""
+    import pathlib
+    from streamlit.testing.v1 import AppTest
+    from app.components import curator as curator_mod
+
+    app_path = str(pathlib.Path(__file__).resolve().parent.parent / "app" / "app.py")
+    monkeypatch.setattr(curator_mod, "EXPERIMENT_HISTORY_PATH", tmp_path / "exp_style.json")
+    sample_articles = [
+        {
+            "title": "Intel tung CPU 52 nhân cache 288 MB cạnh tranh trực diện AMD",
+            "summary": "Kiến trúc CPU mới của Intel tối ưu cho AI và hiệu năng đa luồng.",
+            "link": "https://genk.vn/intel-cpu",
+            "published_at": "Wed, 09 Dec 2026 15:31:00 +0700",
+            "source": "GenK",
+            "thumbnail_url": "https://example.com/intel.jpg",
+        }
+    ]
+    captured_styles = {}
+
+    def fake_gen(title, summary, platform="facebook", style="trend"):
+        captured_styles["v1"] = style
+        return {
+            "hook": "Tại sao Intel tung CPU 52 nhân?",
+            "body": "Kiến trúc CPU 52 nhân cache 288 MB của Intel mở ra cuộc đua mới.",
+            "cta": "Quan điểm của bạn thế nào?",
+            "hashtags": ["#Intel"],
+            "full_post": "Tại sao Intel tung CPU 52 nhân?\n\nKiến trúc CPU 52 nhân cache 288 MB của Intel mở ra cuộc đua mới.\n\nQuan điểm của bạn thế nào?",
+            "platform": platform,
+            "style": style,
+        }
+
+    def fake_refine(*args, **kwargs):
+        captured_styles["v2"] = kwargs.get("style")
+        return {
+            "hook": "Tại sao Intel tung CPU 52 nhân cache 288 MB cạnh tranh AMD?",
+            "body": "Kiến trúc CPU 52 nhân cache 288 MB của Intel tối ưu trực diện cho tải AI và hiệu năng đa luồng, phản ánh bước ngoặt chiến lược trong thị trường bán dẫn toàn cầu.",
+            "cta": "Theo bạn kiến trúc mới của Intel có đủ sức giành lại thị phần? Bình luận quan điểm bên dưới!",
+            "hashtags": ["#Intel", "#CPU"],
+            "full_post": "Tại sao Intel tung CPU 52 nhân cache 288 MB cạnh tranh AMD?\n\nKiến trúc CPU 52 nhân cache 288 MB của Intel tối ưu trực diện cho tải AI và hiệu năng đa luồng, phản ánh bước ngoặt chiến lược trong thị trường bán dẫn toàn cầu.\n\nTheo bạn kiến trúc mới của Intel có đủ sức giành lại thị phần? Bình luận quan điểm bên dưới!",
+            "platform": kwargs.get("platform", "facebook"),
+            "style": "optimized",
+            "writing_style": kwargs.get("style"),
+        }
+
+    with (
+        patch("app.components.editor.fetch_trending_news", return_value=sample_articles),
+        patch("app.components.editor.generate_social_post", side_effect=fake_gen),
+        patch("app.components.curator.refine_post", side_effect=fake_refine),
+    ):
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.run()
+        at.selectbox(key="social_style").select("deep").run()
+        at.button(key="btn_script_action").click().run()
+        assert not at.exception
+        at.button(key="btn_refine_v2").click().run()
+        assert not at.exception
+        assert captured_styles == {"v1": "deep", "v2": "deep"}
+
+
+def test_tab1_quick_pick_and_reader_sync_without_snapback():
+    """Selecting article #2 in Tab 1 updates reader card and Tab 2 source quote without snapping back to #1."""
+    import pathlib
+    from streamlit.testing.v1 import AppTest
+
+    app_path = str(pathlib.Path(__file__).resolve().parent.parent / "app" / "app.py")
+    articles = [
+        {
+            "title": "Bài báo số 1 TSMC chip 1nm",
+            "summary": "Tóm tắt bài 1 TSMC.",
+            "link": "https://genk.vn/tsmc",
+            "published_at": "Wed, 09 Dec 2026 17:22:00 +0700",
+            "source": "GenK",
+            "thumbnail_url": "https://example.com/tsmc.jpg",
+        },
+        {
+            "title": "Bài báo số 2 Intel CPU 52 nhân",
+            "summary": "Tóm tắt bài 2 Intel 52 nhân cache 288 MB.",
+            "link": "https://genk.vn/intel",
+            "published_at": "Wed, 09 Dec 2026 15:31:00 +0700",
+            "source": "GenK",
+            "thumbnail_url": "https://example.com/intel.jpg",
+        },
+    ]
+    with patch("app.components.editor.fetch_trending_news", return_value=articles):
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.run()
+        assert at.session_state["selected_article_idx"] == 0
+        at.selectbox(key="quick_pick_CongNghe").select(1).run()
+        assert not at.exception
+        assert at.session_state["selected_article_idx"] == 1
+        assert any("Tin nguồn #2" in m.value and "https://example.com/intel.jpg" in m.value for m in at.markdown)

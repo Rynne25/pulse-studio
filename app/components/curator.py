@@ -122,16 +122,17 @@ def render_curator_panel(content: str, selected_article: Optional[Dict[str, Any]
     """Cột phải Tab 2: Gauge + Radar + Nút tối ưu v2 (anti-regression) + 4 Trụ cột + Telemetry + XAI."""
     with st.container(border=True):
         platform = st.session_state.get("social_platform", "facebook")
-        style = st.session_state.get("post_style", "viral")
+        style = st.session_state.get("social_style", "trend")
         v1_post, v2_post = st.session_state.get("v1_post"), st.session_state.get("v2_post")
         v1_eval_state, v2_eval_state = st.session_state.get("v1_eval"), st.session_state.get("v2_eval")
 
         ver_badge = "v2 · ĐÃ TỐI ƯU" if v2_post is not None else ("v1 · BẢN NHÁP" if content.strip() else "CHỜ BÀI VIẾT")
         plat_lbl = "📘 Facebook Post" if platform == "facebook" else "🧵 Threads Post"
+        style_lbl = {"trend": "🔥 Bắt trend & viral", "deep": "💡 Phân tích chuyên sâu", "brief": "⚡ Tin vắn cô đọng"}.get(style, "🔥 Bắt trend & viral")
         render_clean_html(
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">'
             f'<div><div class="panel-title">🎯 Ban Giám Tuyển &amp; Đo Lường Tường Minh (XAI)</div>'
-            f'<div class="panel-subtitle">Chấm điểm trực quan {plat_lbl} trên 4 trụ cột toán học</div></div>'
+            f'<div class="panel-subtitle">Chấm điểm {plat_lbl} · Phong cách: <strong>{style_lbl}</strong></div></div>'
             f'<span style="background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;font-size:0.7rem;font-weight:700;padding:4px 10px;border-radius:999px;white-space:nowrap;">{html.escape(ver_badge)}</span></div>'
         )
 

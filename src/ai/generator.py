@@ -50,19 +50,25 @@ THREADS_SYSTEM_PROMPT = (
 )
 REFINE_STYLE_RULES = {
     "trend": {
-        "voice": "Giữ nguyên phong cách bắt trend sôi động (Theanh28, Beatvn), giọng văn trẻ trung, cuốn hút, dùng 1-2 icon tinh tế (🔥, 👀), gần gũi và dễ lan tỏa.",
+        "label": "Bắt trend & viral",
+        "voice": "Giữ nguyên 100% phong cách bắt trend sôi động (Theanh28, Beatvn): giọng trẻ trung, cuốn hút, gần gũi, dùng 1-2 icon tinh tế (🔥, 👀), câu nhịp nhanh bắt mắt.",
+        "forbidden": "TUYỆT ĐỐI KHÔNG biến thành văn báo cáo hành chính khô khan hay giáo điều làm mất độ cuốn hút.",
         "hook_cues": "'nóng', 'bất ngờ', 'tin sốc', 'tại sao', 'sự thật'",
         "cta_cues": "'nghĩ sao', 'bình luận', 'ý kiến', 'tranh luận'",
         "fb_len": "110-165 từ chia 3 đoạn ngắn dễ đọc lướt trên mobile",
     },
     "deep": {
-        "voice": "Giữ nguyên phong cách phân tích chuyên sâu, chuyên nghiệp, lập luận logic, đa chiều, văn phong báo chí sắc sảo; TUYỆT ĐỐI không giật gân rẻ tiền hay lạm dụng icon.",
+        "label": "Phân tích chuyên sâu",
+        "voice": "Giữ nguyên 100% phong cách phân tích chuyên sâu: giọng chuyên gia sắc sảo, lập luận logic đa chiều (Bối cảnh -> Nguyên nhân/Tác động -> Hàm ý), văn phong báo chí chuẩn mực.",
+        "forbidden": "TUYỆT ĐỐI KHÔNG giật tít rẻ tiền, KHÔNG dùng văn nói suồng sã kiểu page giải trí, KHÔNG chèn emoji màu mè làm mất chất chuyên gia.",
         "hook_cues": "'tại sao', 'sự thật', 'cảnh báo', 'bất ngờ'",
         "cta_cues": "'quan điểm', 'theo bạn', 'bình luận', 'thảo luận'",
         "fb_len": "140-200 từ chia 3 đoạn phân tích mạch lạc (Bối cảnh -> Nguyên nhân/Tác động -> Nhận định)",
     },
     "brief": {
-        "voice": "Giữ nguyên phong cách tin vắn cô đọng, trực diện vào dữ liệu cốt lõi, súc tích, dễ quét mắt; không lan man.",
+        "label": "Tin vắn cô đọng",
+        "voice": "Giữ nguyên 100% phong cách tin vắn cô đọng: trực diện vào sự kiện và số liệu cốt lõi, câu ngắn gãy gọn, dễ quét mắt trong 5 giây.",
+        "forbidden": "TUYỆT ĐỐI KHÔNG kể lể dài dòng, KHÔNG thêm cảm thán hoa mỹ hay bình luận lan man làm loãng tin vắn.",
         "hook_cues": "'điểm tin', 'chú ý', 'cảnh báo', 'sự thật'",
         "cta_cues": "'bạn thấy', 'ý kiến', 'bình luận', 'theo bạn'",
         "fb_len": "90-135 từ chia 2-3 đoạn ngắn gọn, sắc nét",
@@ -346,15 +352,17 @@ def refine_post(
     )
     sys_prompt = (
         f"Bạn là Biên tập viên Trưởng tối ưu nội dung {plat.upper()} theo vòng lặp phản hồi XAI.\n"
-        f"PHONG CÁCH BẮT BUỘC ({clean_style.upper()}): {scfg['voice']}\n"
+        f"PHONG CÁCH BẮT BUỘC ({clean_style.upper()} - {scfg['label']}): {scfg['voice']}\n"
+        f"RÀNG BUỘC BẢO TOÀN CHẤT GIỌNG: {scfg['forbidden']} Chỉ nâng cấp các trụ cột XAI đang thiếu ngay bên trong đúng phong cách {scfg['label']}, giữ nguyên tông giọng, cách xưng hô và mật độ biểu cảm của bản nháp v1 — KHÔNG đồng hóa về giọng viral đại trà.\n"
         "NHIỆM VỤ: Nâng cấp bản nháp v1 lên v2 đạt Hạng S (>=85/100) trên 4 trụ cột:\n"
-        f"1. HOOK (<=15 từ): chứa câu hỏi '?' và 1 từ khóa thu hút ({scfg['hook_cues']}).\n"
+        f"1. HOOK (<=15 từ, đúng chất {scfg['label']}): chứa câu hỏi '?' và 1 từ khóa thu hút ({scfg['hook_cues']}).\n"
         "2. BÁM TIN GỐC (Cosine TF-IDF >= 0.45): Lặp lại nguyên văn cụm từ khóa, tên riêng, số liệu từ tin gốc; hạn chế câu mở rộng chung chung.\n"
         f"3. CẤU TRÚC & ĐỘ DÀI: {len_rule}.\n"
-        f"4. CTA: kết thúc bằng câu hỏi mở '?' chứa từ khóa kêu gọi ({scfg['cta_cues']}).\n"
+        f"4. CTA (đúng chất {scfg['label']}): kết thúc bằng câu hỏi mở '?' chứa từ khóa kêu gọi ({scfg['cta_cues']}).\n"
         'ĐẦU RA DUY NHẤT 1 KHỐI JSON: {"hook":"...","body":"...","cta":"...","hashtags":["#tag"],"full_post":"..."}'
     )
     user_prompt = (
+        f"Phong cách người dùng đã chọn (BẮT BUỘC giữ đúng chất giọng khi tối ưu): {scfg['label']} ({clean_style.upper()}) — {PROMPTS[clean_style]}\n\n"
         f"Bản nháp hiện tại (v1):\n{clean_orig}\n\n"
         f"Danh sách phản hồi cần khắc phục:\n{fb_text}{cos_hint}{miss_blk}\n\n"
         f"Tin gốc (giữ nguyên tên riêng, cụm từ khóa & số liệu):\nTiêu đề: {clean_t}\nTóm tắt: {clean_s}"
@@ -367,4 +375,6 @@ def refine_post(
     parsed = self_healing_json_parser(raw_text, platform=plat)
     if not parsed.get("full_post", "").strip():
         raise RuntimeError("Mô hình Gemini trả về nội dung rỗng khi tối ưu.")
-    return _build_result(parsed, plat, "optimized", used_model)
+    res = _build_result(parsed, plat, "optimized", used_model)
+    res["writing_style"] = clean_style
+    return res

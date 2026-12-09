@@ -21,9 +21,9 @@ logger = logging.getLogger(__name__)
 TOPIC_LABELS = {k: str(v.get("name", k)) for k, v in RSS_CONFIG.items()}
 DEFAULT_TOPIC_KEY = next(iter(RSS_CONFIG.keys()), "CongNghe")
 STYLE_OPTIONS = {
-    "viral": "🔥 Viral / Gây tò mò",
-    "chuyen_gia": "🧠 Chuyên gia / Phân tích sâu",
-    "hai_huoc": "😄 Hài hước / Đời thường",
+    "trend": "🔥 Bắt trend & viral",
+    "deep": "💡 Phân tích chuyên sâu",
+    "brief": "⚡ Tin vắn cô đọng",
 }
 
 
@@ -45,7 +45,7 @@ def init_studio_state() -> None:
         "editorial_topic": DEFAULT_TOPIC_KEY,
         "selected_article_idx": 0,
         "social_platform": "facebook",
-        "post_style": "viral",
+        "social_style": "trend",
         "v1_post": None,
         "v1_eval": None,
         "v2_post": None,
@@ -117,11 +117,15 @@ def render_trend_radar_tab(topic_key: str, articles: List[Dict[str, Any]], trend
             if picked != topic_key:
                 st.session_state["editorial_topic"] = picked
                 st.session_state["selected_article_idx"] = 0
+                st.session_state.pop(f"_last_tbl_sel_{picked}", None)
+                st.session_state.pop(f"quick_pick_{picked}", None)
                 st.rerun()
         with c_refresh:
             if st.button("🔄 Làm mới RSS", key="btn_refresh_rss", width="stretch"):
                 load_topic_data(topic_key, force_refresh=True)
                 st.session_state["selected_article_idx"] = 0
+                st.session_state.pop(f"_last_tbl_sel_{topic_key}", None)
+                st.session_state.pop(f"quick_pick_{topic_key}", None)
                 st.toast("Đã cập nhật dòng tin RSS mới nhất!", icon="📡")
                 st.rerun()
 
@@ -178,19 +182,31 @@ def render_trend_radar_tab(topic_key: str, articles: List[Dict[str, Any]], trend
                 },
                 key=f"news_table_{topic_key}",
             )
+            last_tbl_key = f"_last_tbl_sel_{topic_key}"
+            pick_key = f"quick_pick_{topic_key}"
             sel_rows = event.selection.rows if event and hasattr(event, "selection") else []
-            if sel_rows and sel_rows[0] != st.session_state.get("selected_article_idx", 0):
-                st.session_state["selected_article_idx"] = int(sel_rows[0])
+            tbl_sel = int(sel_rows[0]) if sel_rows else None
+            if tbl_sel is not None and tbl_sel != st.session_state.get(last_tbl_key):
+                st.session_state[last_tbl_key] = tbl_sel
+                st.session_state["selected_article_idx"] = tbl_sel
+                st.session_state[pick_key] = tbl_sel
                 st.rerun()
+            elif tbl_sel is None and st.session_state.get(last_tbl_key) is not None:
+                st.session_state[last_tbl_key] = None
 
             cur_idx = int(st.session_state.get("selected_article_idx", 0))
+            if cur_idx < 0 or cur_idx >= len(articles):
+                cur_idx = 0
+                st.session_state["selected_article_idx"] = 0
+            if pick_key not in st.session_state or not (0 <= int(st.session_state[pick_key]) < len(articles)):
+                st.session_state[pick_key] = cur_idx
+
             picked_idx = st.selectbox(
                 "Chọn nhanh bài báo", options=list(range(len(articles))),
-                index=cur_idx if 0 <= cur_idx < len(articles) else 0,
                 format_func=lambda i: f"#{i + 1} · {articles[i].get('title', '')[:78]}",
-                label_visibility="collapsed", key=f"quick_pick_{topic_key}",
+                label_visibility="collapsed", key=pick_key,
             )
-            if picked_idx != cur_idx:
+            if int(picked_idx) != cur_idx:
                 st.session_state["selected_article_idx"] = int(picked_idx)
                 st.rerun()
 
@@ -198,7 +214,11 @@ def render_trend_radar_tab(topic_key: str, articles: List[Dict[str, Any]], trend
             chosen_idx = int(st.session_state.get("selected_article_idx", 0))
             art = articles[chosen_idx] if 0 <= chosen_idx < len(articles) else articles[0]
             thumb = str(art.get("thumbnail_url", "") or "").strip()
-            thumb_html = f'<img class="source-reader-thumb" src="{html.escape(thumb)}" alt="Ảnh minh họa"/>' if is_valid_http_url(thumb) else ""
+            thumb_html = (
+                f'<img class="source-reader-thumb" src="{html.escape(thumb)}" alt="Ảnh minh họa" '
+                'referrerpolicy="no-referrer" onerror="this.style.display=\'none\';"/>'
+                if is_valid_http_url(thumb) else ""
+            )
             link = str(art.get("link", "") or "").strip()
             src_name = html.escape(str(art.get("source", "RSS")))
             pub_str = html.escape(_format_pub_time(str(art.get("published_at") or art.get("published") or "")))
@@ -232,7 +252,11 @@ def _render_interactive_social_preview(content: str, platform: str, hashtags: Li
 
     body_html = html.escape(display).replace("\n", "<br/>")
     hash_html = f'<div class="tags">{html.escape(hash_str)}</div>' if hash_str else ""
-    img_html = f'<div class="media-box"><img src="{html.escape(image_url)}" alt="preview"/></div>' if is_valid_http_url(image_url) else ""
+    img_html = (
+        f'<div class="media-box"><img src="{html.escape(image_url)}" alt="preview" '
+        'referrerpolicy="no-referrer" onerror="this.parentElement.style.display=\'none\';"/></div>'
+        if is_valid_http_url(image_url) else ""
+    )
     is_fb = platform == "facebook"
     accent, pname, handle = ("#1877F2", "Facebook Post", "The Pulse Studio · Vừa xong · 🌐") if is_fb else ("#0F172A", "Threads Post", "@thepulsestudio · Vừa xong")
     copy_json = json.dumps(full_copy, ensure_ascii=False).replace("</", "<\\/")
@@ -264,7 +288,11 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]], topic_k
         art_title = html.escape(str(selected_article.get("title", "")))
         art_src = html.escape(str(selected_article.get("source", "RSS")))
         thumb = str(selected_article.get("thumbnail_url", "") or "").strip()
-        thumb_html = f'<img class="article-quote-thumb" src="{html.escape(thumb)}" alt="thumb"/>' if is_valid_http_url(thumb) else ""
+        thumb_html = (
+            f'<img class="article-quote-thumb" src="{html.escape(thumb)}" alt="thumb" '
+            'referrerpolicy="no-referrer" onerror="this.style.display=\'none\';"/>'
+            if is_valid_http_url(thumb) else ""
+        )
         render_clean_html(
             '<div class="article-quote-card">'
             f'{thumb_html}'
@@ -283,12 +311,14 @@ def render_post_editor_panel(selected_article: Optional[Dict[str, Any]], topic_k
             st.session_state["social_platform"] = platform
         with col_style:
             style_keys = list(STYLE_OPTIONS.keys())
-            cur_style = st.session_state.get("post_style", "viral")
+            cur_style = st.session_state.get("social_style", "trend")
+            if cur_style not in STYLE_OPTIONS:
+                cur_style = "trend"
+                st.session_state["social_style"] = cur_style
             style = st.selectbox(
-                "Văn phong", options=style_keys, index=style_keys.index(cur_style) if cur_style in style_keys else 0,
-                format_func=lambda s: STYLE_OPTIONS[s], label_visibility="collapsed", key="style_select_tab2",
+                "Văn phong", options=style_keys,
+                format_func=lambda s: STYLE_OPTIONS[s], label_visibility="collapsed", key="social_style",
             )
-            st.session_state["post_style"] = style
 
         if st.button("✨ Biên Soạn Bài Đăng AI (v1)", type="primary", key="btn_script_action", width="stretch"):
             with st.spinner("Gemini 4 Hydrogen đang biên soạn bản nháp v1..."):
