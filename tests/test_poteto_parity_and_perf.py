@@ -409,4 +409,12 @@ def test_social_preview_enables_dynamic_resize_and_scrolling_when_expanded():
     assert "stElementContainer" in captured["doc"]
     assert "ResizeObserver" in captured["doc"]
     assert 'referrerpolicy="no-referrer"' in captured["doc"]
+    import re
+    actions_match = re.search(r'<div class="actions">.*?</div>', captured["doc"])
+    assert actions_match is not None
+    actions_html = actions_match.group(0)
+    assert not re.search(r"\d", actions_html)
+    assert ">🤍</button>" in actions_html
+    assert ">💬</button>" in actions_html
+    assert ">↗️</button>" in actions_html
 
