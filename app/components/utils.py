@@ -1,135 +1,87 @@
-"""
-TIỆN ÍCH DÙNG CHUNG & ĐÁNH GIÁ TRẠNG THÁI
-- Kiểm tra URL HTTP/HTTPS hợp lệ
-- Render HTML sạch không dính lỗi Markdown thụt lề
-- Bóc tách thành phần bài viết và giải quyết đánh giá v1 / v2 đang hiệu lực
-"""
+"""Tiện ích dùng chung: kiểm tra URL, render HTML sạch, bóc tách bài viết và đồng bộ đánh giá v1/v2."""
 
 import re
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import streamlit as st
 
 from src.eval.scorer import evaluate_post
 
-STANDARD_PILLARS = [
-    ("1. Hook (25%)", "hook_score"),
-    ("2. Độ bám tin Cosine (35%)", "trend_similarity_score"),
-    ("3. Cấu trúc & Độ dài (20%)", "pacing_score"),
-    ("4. Kêu gọi CTA (20%)", "cta_score"),
-]
+_RE_LINE_START = re.compile(r"(?m)^[ \t]+")
 
 
-def is_valid_http_url(url: str) -> bool:
-    """Kiểm tra chuỗi URL có tiền tố http:// hoặc https:// hợp lệ."""
+def is_valid_http_url(url: Any) -> bool:
+    """Kiểm tra chuỗi là đường dẫn HTTP/HTTPS hợp lệ."""
     return isinstance(url, str) and url.strip().startswith(("http://", "https://"))
 
 
 def render_clean_html(raw_html: str) -> None:
-    """Loại bỏ khoảng trắng đầu dòng để tránh lỗi Markdown thụt lề khi render HTML."""
-    cleaned_lines = [line.strip() for line in raw_html.splitlines() if line.strip()]
-    st.markdown("".join(cleaned_lines), unsafe_allow_html=True)
+    """Render HTML sạch không bị Markdown hiểu nhầm khối thụt lề 4 spaces là code block."""
+    st.markdown(_RE_LINE_START.sub("", raw_html).strip(), unsafe_allow_html=True)
 
 
-def is_positive_feedback(item: str) -> bool:
-    """Phân loại mục phản hồi thuộc nhóm đạt chuẩn (✅) hay cần cải thiện (💡)."""
-    lower = str(item).lower()
-    negative_cues = (
-        "gợi ý:", "thiếu", "hơi dài", "hơi ngắn",
-        "quá dài", "quá ngắn", "xa rời", "chưa có", "vượt ngưỡng",
-    )
-    if any(cue in lower for cue in negative_cues):
+def is_positive_feedback(text: str) -> bool:
+    """Phân loại phản hồi XAI tích cực (đạt chuẩn) hay cảnh báo cần khắc phục."""
+    t = str(text or "").strip().lower()
+    if t.startswith(("gợi ý:", "thiếu", "hơi ", "quá ", "vượt", "bài viết thiếu", "bài viết hơi", "chưa có")):
         return False
-    positive_cues = (
-        "hoàn hảo", "lý tưởng", "súc tích", "bám sát", "mạch lạc",
-        "chứa từ khóa", "kêu gọi tương tác", "đặt câu hỏi", "có câu hỏi",
+    return any(
+        k in t
+        for k in (
+            "có câu hỏi", "chứa từ khóa", "súc tích", "bám sát", "lý tưởng",
+            "hoàn hảo", "mạch lạc", "rõ ràng", "câu hỏi mở",
+        )
     )
-    return any(cue in lower for cue in positive_cues)
 
 
-def extract_post_parts(text: str) -> Dict[str, str]:
-    """Tách tương đối hook, body, cta từ văn bản thuần do người dùng chỉnh sửa."""
-    clean = (text or "").strip()
-    if not clean:
+def parse_post_components(content: str, post_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Bóc tách hook, body, cta từ văn bản hiện tại (ưu tiên cấu trúc gốc khi nội dung chưa đổi)."""
+    raw = str(content or "").strip()
+    if post_data and str(post_data.get("full_post", "")).strip() == raw and post_data.get("hook"):
+        return {
+            "hook": post_data.get("hook", ""),
+            "body": post_data.get("body", ""),
+            "cta": post_data.get("cta", ""),
+            "full_post": raw,
+        }
+    lines = [ln.strip() for ln in raw.split("\n") if ln.strip()]
+    if not lines:
         return {"hook": "", "body": "", "cta": "", "full_post": ""}
-
-    lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
-    non_tag_lines: List[str] = []
-    for ln in lines:
-        tokens = ln.split()
-        if tokens and all(tok.startswith("#") for tok in tokens):
-            continue
-        non_tag_lines.append(ln)
-
-    core_text = "\n".join(non_tag_lines) if non_tag_lines else clean
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", core_text) if s.strip()]
-
-    hook = sentences[0] if sentences else clean[:60]
-    cta = sentences[-1] if len(sentences) > 1 else ""
-    body = " ".join(sentences[1:-1]) if len(sentences) > 2 else core_text
-    return {
-        "hook": hook,
-        "body": body,
-        "cta": cta,
-        "full_post": clean,
-    }
-
-
-def _source_text_from_article(article: Optional[Dict[str, Any]]) -> str:
-    if not isinstance(article, dict):
-        return ""
-    title = str(article.get("title", "")).strip()
-    summary = str(article.get("summary", "")).strip()
-    return f"{title} {summary}".strip()
+    non_hash = [ln for ln in lines if not ln.startswith("#")] or lines
+    hook = non_hash[0]
+    cta = non_hash[-1] if len(non_hash) >= 2 else ""
+    body = "\n\n".join(non_hash[1:-1]) if len(non_hash) >= 3 else (non_hash[1] if len(non_hash) == 2 else raw)
+    return {"hook": hook, "body": body, "cta": cta, "full_post": raw}
 
 
 def resolve_active_evaluation(
     content: str,
     selected_article: Optional[Dict[str, Any]],
-) -> Tuple[Dict[str, Any], Optional[float]]:
-    """Xác định bộ đánh giá đang hiệu lực (giữ nguyên tin gốc của bản nháp khi đổi chủ đề ở Tab 1)."""
-    platform = st.session_state.get("social_platform", "facebook")
-    draft_article = st.session_state.get("active_draft_article") or selected_article
-    source_full = _source_text_from_article(draft_article)
+    platform: str,
+    v1_post: Optional[Dict[str, Any]],
+    v1_eval: Optional[Dict[str, Any]],
+    v2_post: Optional[Dict[str, Any]],
+    v2_eval: Optional[Dict[str, Any]],
+    active_draft_article: Optional[Dict[str, Any]] = None,
+) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """Trả về (đánh giá hiện tại, đánh giá gốc v1 để so sánh delta) ổn định theo nguồn tin bản nháp."""
+    clean = str(content or "").strip()
+    source_art = active_draft_article if isinstance(active_draft_article, dict) else selected_article
+    source_full = f"{source_art.get('title', '')} {source_art.get('summary', '')}".strip() if source_art else ""
+    art_key = (source_art.get("link") or source_art.get("title", "")) if source_art else ""
 
-    v1_post = st.session_state.get("v1_post")
-    v1_eval = st.session_state.get("v1_eval")
-    v2_post = st.session_state.get("v2_post")
-    v2_eval = st.session_state.get("v2_eval")
+    if clean:
+        if v2_post and v2_eval and str(v2_post.get("full_post", "")).strip() == clean:
+            if (v2_post.get("platform") or platform) == platform and (not v2_post.get("_source_key") or v2_post.get("_source_key") == art_key):
+                return v2_eval, v1_eval
+        if v1_post and v1_eval and str(v1_post.get("full_post", "")).strip() == clean:
+            if (v1_post.get("platform") or platform) == platform and (not v1_post.get("_source_key") or v1_post.get("_source_key") == art_key):
+                return v1_eval, None
 
-    clean_content = (content or "").strip()
+        base = v2_post if (v2_post and str(v2_post.get("full_post", "")).strip() == clean) else v1_post
+        eval_res = evaluate_post(parse_post_components(clean, base), source_full, platform=platform)
+        return eval_res, (v1_eval if v2_post else None)
 
-    if v2_post and v2_eval and clean_content == str(v2_post.get("full_post", "")).strip():
-        if str(v2_post.get("platform", platform)) == platform:
-            delta = (
-                round(float(v2_eval.get("overall_score", 0.0)) - float(v1_eval.get("overall_score", 0.0)), 1)
-                if v1_eval
-                else None
-            )
-            return v2_eval, delta
-        live_v2 = evaluate_post({**v2_post, "platform": platform}, source_full, platform=platform)
-        return live_v2, None
-
-    if v1_post and v1_eval and clean_content == str(v1_post.get("full_post", "")).strip():
-        if str(v1_post.get("platform", platform)) == platform:
-            return v1_eval, None
-        return evaluate_post({**v1_post, "platform": platform}, source_full, platform=platform), None
-
-    if clean_content:
-        parsed_parts = extract_post_parts(clean_content)
-        parsed_parts["platform"] = platform
-        return evaluate_post(parsed_parts, source_full, platform=platform), None
-
-    fallback_source = _source_text_from_article(selected_article)
-    empty_eval = evaluate_post(
-        {"hook": "", "body": "", "cta": "", "full_post": "", "platform": platform},
-        fallback_source,
-        platform=platform,
-    )
-    empty_eval["overall_score"] = 0.0
-    empty_eval["breakdown"] = {
-        "hook_score": 0.0,
-        "trend_similarity_score": 0.0,
-        "pacing_score": 0.0,
-        "cta_score": 0.0,
-    }
-    return empty_eval, None
+    empty = evaluate_post({"hook": "", "body": "", "cta": "", "full_post": ""}, source_full, platform=platform)
+    empty["overall_score"] = 0.0
+    empty["breakdown"] = {"hook_score": 0.0, "trend_similarity_score": 0.0, "pacing_score": 0.0, "cta_score": 0.0}
+    return empty, None

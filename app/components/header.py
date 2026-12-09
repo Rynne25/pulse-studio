@@ -1,132 +1,99 @@
-"""
-PHẦN ĐẦU TRANG (MASTHEAD HEADER), STEPPER & 4 THẺ KPI TỔNG QUAN
-- Đèn tín hiệu LIVE nhấp nháy & Thanh tiến trình 3 bước động
-- Popover công thức toán học (TF-IDF, Cosine Similarity, Weighted Score)
-- Hàng 4 KPI Bento Cards đồng bộ trạng thái thời gian thực
-"""
+"""Masthead Header, Stepper 3 bước & Hàng 4 Thẻ KPI Tổng Quan (Swiss Bento Light)."""
 
-import html
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Any, List, Optional
+import html
+from typing import Any, Dict, List, Optional
 import streamlit as st
 
 from app.components.utils import render_clean_html
 
-VN_TZ = timezone(timedelta(hours=7))
 
+def render_masthead(current_step: int = 1) -> None:
+    """Render thanh đầu trang thương hiệu, tín hiệu LIVE, thanh tiến trình 3 bước & Popover công thức."""
+    now_str = datetime.now(timezone(timedelta(hours=7))).strftime("%H:%M · %d/%m/%Y")
+    steps = [(1, "1. Radar Xu Hướng"), (2, "2. Biên Tập AI"), (3, "3. Tối Ưu Hạng S")]
+    chips = []
+    for num, label in steps:
+        cls = "step-chip done" if num < current_step else ("step-chip active" if num == current_step else "step-chip")
+        chips.append(f'<span class="{cls}">{"✓ " if num < current_step else ""}{label}</span>')
+    stepper_html = '<span class="step-arrow">›</span>'.join(chips)
 
-def render_studio_header(has_draft: bool = False, has_refined: bool = False) -> None:
-    """Render Masthead gọn gàng gồm trạng thái LIVE, tên hệ thống, stepper 3 bước và Popover công thức."""
-    now = datetime.now(VN_TZ)
-    days_vi = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
-    formatted_date = f"{days_vi[now.weekday()]}, {now.day}/{now.month}/{now.year}"
-
-    step1_cls = "step-pill done" if has_draft else "step-pill active"
-    step2_cls = "step-pill done" if has_refined else ("step-pill active" if has_draft else "step-pill")
-    step3_cls = "step-pill done" if has_refined else "step-pill"
-
-    col_title, col_action = st.columns([9.4, 2.6], gap="small")
-    with col_title:
-        render_clean_html(
-            f"""
-            <div style="display:flex;flex-direction:column;gap:0.3rem;margin-bottom:0.35rem;">
-                <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
-                    <span class="live-badge"><span class="live-dot"></span> LIVE · 4 TÒA SOẠN</span>
-                    <span style="font-size:0.72rem;font-weight:600;letter-spacing:0.04em;color:#64748B;text-transform:uppercase;">
-                        DS445G · KHOA HỌC DỮ LIỆU · {formatted_date}
-                    </span>
-                </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.55rem;">
-                    <h1 style="font-family:'Space Grotesk',sans-serif;font-size:1.38rem;font-weight:700;letter-spacing:-0.025em;color:#0F172A;margin:0;line-height:1.18;">
-                        Hệ Thống Phân Tích Xu Hướng &amp; Tối Ưu Bài Đăng AI
-                    </h1>
-                    <div class="stepper-bar">
-                        <span class="{step1_cls}">① Quét Xu Hướng</span>
-                        <span class="step-arrow">→</span>
-                        <span class="{step2_cls}">② AI Soạn Bài</span>
-                        <span class="step-arrow">→</span>
-                        <span class="{step3_cls}">③ Tối Ưu Hạng S</span>
-                    </div>
+    col_left, col_right = st.columns([9.4, 2.6], gap="small")
+    with col_left:
+        render_clean_html(f"""
+        <div class="masthead-bar">
+            <div class="brand-group">
+                <div class="brand-logo">⚡</div>
+                <div>
+                    <div class="brand-title">THE PULSE STUDIO</div>
+                    <div class="brand-subtitle">Phân Tích Xu Hướng Mạng Xã Hội &amp; Tối Ưu Bài Đăng AI (Facebook · Threads)</div>
                 </div>
             </div>
-            """
-        )
-
-    with col_action:
-        with st.popover("📐 Công thức Toán & NLP", width="stretch"):
-            st.markdown("### Cơ Sở Thuật Toán & Mô Hình")
-            st.markdown("**1. Khai phá xu hướng (`TF-IDF N-grams 1–3 từ`):**")
-            st.latex(r"\text{TF-IDF}(t, d, D) = \text{TF}(t, d) \times \log\left(\frac{|D|}{1 + df(t)}\right)")
-            st.markdown("**2. Độ bám sát tin tức gốc (`Cosine Similarity`):**")
-            st.latex(r"\text{Similarity}(\vec{A}, \vec{B}) = \frac{\vec{A} \cdot \vec{B}}{\|\vec{A}\| \, \|\vec{B}\|}")
-            st.markdown("**3. Điểm tiềm năng Viral đa tiêu chí (0 – 100):**")
-            st.latex(r"\text{Score} = 0.25 \cdot \text{Hook} + 0.35 \cdot \text{Trend} + 0.20 \cdot \text{Pacing} + 0.20 \cdot \text{CTA}")
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+                <div class="stepper-bar">{stepper_html}</div>
+                <span class="live-badge"><span class="live-dot"></span>LIVE · {now_str}</span>
+            </div>
+        </div>""")
+    with col_right:
+        with st.popover("📐 Công thức chấm điểm", width="stretch"):
+            st.markdown("#### Cơ chế Đo lường Tường minh (XAI)")
+            st.latex(r"\text{Score} = 0.25\,H + 0.35\,S_{\text{cos}} + 0.20\,P + 0.20\,C")
             st.markdown(
-                "**4. Tối ưu khép kín (Closed-Loop Refinement):** Bóc tách lỗi từ 4 trụ cột trên, "
-                "đưa phản hồi ngược lại cho Gemini 4 Hydrogen tái biên tập phiên bản v2 nhằm tối đa hóa $\\Delta\\text{Score}$."
+                "- **H (25%) — Hook mở đầu:** Câu hỏi nghi vấn, từ khóa gây tò mò & độ súc tích ≤ 15 từ.\n"
+                "- **S_cos (35%) — Độ bám tin gốc:** Độ tương đồng **Cosine Similarity** trên không gian **TF-IDF N-grams (1, 2)**.\n"
+                "- **P (20%) — Cấu trúc & Nhịp điệu:** Độ dài tối ưu theo nền tảng (*Facebook 75–220 từ*, *Threads 35–85 từ*).\n"
+                "- **C (20%) — Kêu gọi tương tác (CTA):** Từ khóa khuyến khích bình luận & câu hỏi mở `?`.\n\n"
+                "**Xếp hạng:** `S ≥ 85` · `A ≥ 70` · `B ≥ 50` · `C < 50`."
             )
 
 
 def render_kpi_ribbon(
-    articles_count: int,
-    top_keyword: str,
-    top_keyword_heat: float,
-    active_score: float,
-    active_grade: str,
-    delta_score: Optional[float],
-    history: List[Dict[str, Any]],
+    articles: List[Dict[str, Any]],
+    trend_data: Dict[str, Any],
+    active_eval: Optional[Dict[str, Any]],
+    v1_eval: Optional[Dict[str, Any]],
+    v2_eval: Optional[Dict[str, Any]],
+    experiment_history: List[Dict[str, Any]],
 ) -> None:
-    """Render dải KPI mỏng 1 hàng theo phong cách Swiss Editorial Clean."""
-    kw_display = f"#{top_keyword}" if top_keyword else "Chưa quét"
-    kw_sub = f"{top_keyword_heat:.1f}% TF-IDF" if top_keyword else "Chọn chuyên mục"
+    """Render hàng 4 thẻ KPI tổng quan đồng bộ trạng thái thời gian thực."""
+    n_art = len(articles)
+    top_kw = trend_data.get("keywords", [])
+    top_kw_text = f"#{top_kw[0][0]}" if top_kw else "Đang phân tích"
+    src_name = articles[0].get("source", "Báo chí") if articles else "RSS Feed"
 
-    score_display = f"{active_score:.1f}/100" if active_score > 0 else "—"
-    if delta_score is not None:
-        score_sub = f"Hạng {active_grade} ({delta_score:+.1f}đ)"
-    elif active_score > 0:
-        score_sub = f"Hạng {active_grade}"
+    senti = trend_data.get("sentiment", {})
+    pos_pct, neg_pct = float(senti.get("positive", 50.0)), float(senti.get("negative", 0.0))
+    tone_label = trend_data.get("overall_tone", "Sôi động").split("/")[0].strip()
+
+    if active_eval and active_eval.get("overall_score", 0) > 0:
+        score_disp = f"{active_eval['overall_score']:.1f}"
+        grade = active_eval.get("grade", "B")
+        score_sub = (
+            f"Hạng {grade} · +{v2_eval['overall_score'] - v1_eval['overall_score']:.1f}đ (v2)"
+            if (v2_eval and v1_eval and active_eval is v2_eval)
+            else f"Hạng {grade} · Bản nháp v1"
+        )
+        score_cls = "kpi-sub-green" if grade in ("S", "A") else "kpi-sub"
     else:
-        score_sub = "Chưa có nháp"
+        score_disp, score_sub, score_cls = "—", "Chưa biên tập", "kpi-sub"
 
-    if history:
-        avg_delta = round(sum(float(h.get("delta", 0.0)) for h in history) / len(history), 1)
-        exp_display = f"{avg_delta:+.1f} đ"
-        exp_sub = f"{len(history)} mẫu thử"
+    n_exp = len(experiment_history)
+    if n_exp > 0:
+        avg_d = sum(float(r.get("delta", 0)) for r in experiment_history) / n_exp
+        exp_disp, exp_sub = f"{n_exp} mẫu", f"TB {'+' if avg_d >= 0 else ''}{avg_d:.1f}đ (v1→v2)"
     else:
-        exp_display = "0 mẫu"
-        exp_sub = "Chưa lưu"
+        exp_disp, exp_sub = "0 mẫu", "Chưa đối chứng"
 
-    render_clean_html(
-        f"""
-        <div class="kpi-grid">
-            <div class="kpi-card" style="--kpi-accent:#4F46E5;">
-                <div class="kpi-label"><span>📰 Tin tức trực tiếp</span><span class="kpi-tag" style="color:#4F46E5;background:#EEF2FF;">RSS</span></div>
-                <div class="kpi-main-row">
-                    <div class="kpi-value">{articles_count} bài</div>
-                    <div class="kpi-sub">Từ tòa soạn</div>
-                </div>
-            </div>
-            <div class="kpi-card" style="--kpi-accent:#F59E0B;">
-                <div class="kpi-label"><span>🔥 Từ khóa Top #1</span><span class="kpi-tag" style="color:#D97706;background:#FEF3C7;">NLP</span></div>
-                <div class="kpi-main-row">
-                    <div class="kpi-value" title="{html.escape(kw_display)}">{html.escape(kw_display)}</div>
-                    <div class="kpi-sub">{html.escape(kw_sub)}</div>
-                </div>
-            </div>
-            <div class="kpi-card" style="--kpi-accent:#10B981;">
-                <div class="kpi-label"><span>🎯 Điểm Viral hiện tại</span><span class="kpi-tag" style="color:#059669;background:#DCFCE7;">Score</span></div>
-                <div class="kpi-main-row">
-                    <div class="kpi-value">{html.escape(score_display)}</div>
-                    <div class="kpi-sub">{html.escape(score_sub)}</div>
-                </div>
-            </div>
-            <div class="kpi-card" style="--kpi-accent:#6366F1;">
-                <div class="kpi-label"><span>📈 Hiệu suất tối ưu TB</span><span class="kpi-tag" style="color:#4338CA;background:#E0E7FF;">Δ Lab</span></div>
-                <div class="kpi-main-row">
-                    <div class="kpi-value">{html.escape(exp_display)}</div>
-                    <div class="kpi-sub">{html.escape(exp_sub)}</div>
-                </div>
-            </div>
-        </div>
-        """
+    cards = [
+        ("indigo", "📡 Tin Tức Quét Được", f"{n_art} bài", f"{src_name} · {top_kw_text[:22]}", "kpi-sub"),
+        ("emerald", "🎭 Sắc Thái Cộng Đồng", f"{pos_pct:.0f}% Tích cực", f"{tone_label} · {neg_pct:.0f}% Tranh cãi", "kpi-sub"),
+        ("amber", "🎯 Điểm Viral Hiện Tại", score_disp, score_sub, score_cls),
+        ("slate", "🧪 Thực Nghiệm Đối Chứng", exp_disp, exp_sub, "kpi-sub"),
+    ]
+    cards_html = "".join(
+        f'<div class="kpi-card {acc}"><div class="kpi-label">{lbl}</div>'
+        f'<div class="kpi-main-row"><div class="kpi-value">{html.escape(val)}</div>'
+        f'<div class="{scls}">{html.escape(sub)}</div></div></div>'
+        for acc, lbl, val, sub, scls in cards
     )
+    render_clean_html(f'<div class="kpi-grid">{cards_html}</div>')
