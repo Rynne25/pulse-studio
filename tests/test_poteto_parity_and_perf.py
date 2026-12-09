@@ -323,3 +323,89 @@ def test_tab1_quick_pick_and_reader_sync_without_snapback():
         assert not at.exception
         assert at.session_state["selected_article_idx"] == 1
         assert any("Tin nguồn #2" in m.value and "https://example.com/intel.jpg" in m.value for m in at.markdown)
+
+
+def test_deep_style_low_cosine_never_shrinks_length_rules():
+    """Low Cosine on style='deep' must keep 160-220 word analytical length instead of shrinking to 85-130."""
+    import json
+    from unittest.mock import patch
+    import src.ai.generator as gen
+    from app.components.curator import _classify_checklist_with_scores
+
+    captured = {}
+
+    def fake_exec(base_url, api_key, models, messages):
+        captured["system"] = messages[0]["content"]
+        captured["user"] = messages[1]["content"]
+        return json.dumps({
+            "hook": "Tại sao áp lực nghề nghiệp trong giới nghệ thuật bị bỏ qua?",
+            "body": "Đoạn phân tích chuyên sâu giữ nguyên dữ kiện tin gốc.",
+            "cta": "Theo bạn ngành sáng tạo cần cơ chế bảo vệ nào? Bình luận quan điểm!",
+            "hashtags": ["#PhanTich"],
+            "full_post": "Tại sao áp lực nghề nghiệp trong giới nghệ thuật bị bỏ qua?\n\nĐoạn phân tích chuyên sâu giữ nguyên dữ kiện tin gốc.\n\nTheo bạn ngành sáng tạo cần cơ chế bảo vệ nào? Bình luận quan điểm!",
+        }), "ag/gemini-4-hydrogen-medium"
+
+    with patch.multiple(gen, detect_router_base_url=lambda: "http://x/v1", execute_chat_completion=fake_exec):
+        gen.refine_post(
+            "Bài nháp phân tích dài",
+            ["Cosine thấp"],
+            platform="facebook",
+            title="TSMC mở rộng tiến trình chip 1 nm",
+            summary="TSMC đầu tư tiến trình A10 tích hợp 1000 tỷ bóng bán dẫn.",
+            style="deep",
+            current_cosine_score=52.0,
+        )
+    assert "160-220 từ" in captured["system"]
+    assert "85-130 từ" not in captured["system"]
+    assert "TUYỆT ĐỐI KHÔNG rút gọn dưới 155 từ" in captured["system"]
+
+    with patch.multiple(gen, detect_router_base_url=lambda: "http://x/v1", execute_chat_completion=fake_exec):
+        gen.refine_post(
+            "Bài nháp Threads phân tích",
+            ["Cosine thấp"],
+            platform="threads",
+            title="TSMC chip 1 nm",
+            summary="TSMC mở rộng tiến trình A10.",
+            style="deep",
+            current_cosine_score=55.0,
+        )
+    assert "60-85 từ" in captured["system"]
+    assert "40-75 từ" not in captured["system"]
+
+    flaws, _, _ = _classify_checklist_with_scores(
+        ["Bám sát chủ đề chính của bài báo."],
+        {"trend_similarity_score": 58.0},
+        {"cosine_raw": 0.24},
+        source_text="TSMC chip 1 nm tiến trình A10",
+        content="Góc nhìn tổng quan về ngành bán dẫn.",
+        platform="facebook",
+        style="deep",
+    )
+    assert any("160-220 từ" in f for f in flaws)
+    assert all("90-130 từ" not in f for f in flaws)
+
+
+def test_social_preview_enables_dynamic_resize_and_scrolling_when_expanded():
+    """Expanding 'Xem thêm' must resize iframe height dynamically and allow scrolling so image never clips."""
+    from unittest.mock import patch
+    from app.components.editor import _render_interactive_social_preview
+
+    captured = {}
+
+    def fake_html(doc, height=None, scrolling=False):
+        captured["doc"] = doc
+        captured["height"] = height
+        captured["scrolling"] = scrolling
+
+    long_post = "\n\n".join(
+        [f"Đoạn phân tích chuyên sâu số {i} bàn về bối cảnh, nguyên nhân, cơ chế vận hành và tác động dài hạn." for i in range(1, 7)]
+    )
+    with patch("app.components.editor.components.html", side_effect=fake_html):
+        _render_interactive_social_preview(long_post, "facebook", ["#PhanTich"], "https://example.com/pic.jpg")
+
+    assert captured["scrolling"] is True
+    assert "syncHeight" in captured["doc"]
+    assert "window.frameElement" in captured["doc"]
+    assert "ResizeObserver" in captured["doc"]
+    assert 'referrerpolicy="no-referrer"' in captured["doc"]
+

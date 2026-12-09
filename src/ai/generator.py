@@ -23,7 +23,7 @@ _SESSION = requests.Session()
 
 PROMPTS = {
     "trend": "Phong cách bắt trend sôi động (Theanh28, Beatvn): giọng văn cuốn hút, dùng icon tinh tế (🔥, 👀), gần gũi và dễ lan tỏa.",
-    "deep": "Phong cách phân tích chuyên sâu: chuyên nghiệp, góc nhìn đa chiều, lập luận logic, văn phong sắc sảo.",
+    "deep": "Phong cách phân tích chuyên sâu (160-220 từ chia 3-4 đoạn trên Facebook; 60-85 từ chia 2 đoạn trên Threads): chuyên nghiệp, góc nhìn đa chiều, lập luận logic theo mạch Bối cảnh -> Nguyên nhân/Cơ chế -> Tác động & Hàm ý, văn phong sắc sảo, giàu chiều sâu.",
     "brief": "Phong cách tin vắn cô đọng: trực diện vào thông tin và dữ liệu cốt lõi, súc tích, dễ quét mắt.",
 }
 FACEBOOK_SYSTEM_PROMPT = (
@@ -59,11 +59,11 @@ REFINE_STYLE_RULES = {
     },
     "deep": {
         "label": "Phân tích chuyên sâu",
-        "voice": "Giữ nguyên 100% phong cách phân tích chuyên sâu: giọng chuyên gia sắc sảo, lập luận logic đa chiều (Bối cảnh -> Nguyên nhân/Tác động -> Hàm ý), văn phong báo chí chuẩn mực.",
-        "forbidden": "TUYỆT ĐỐI KHÔNG giật tít rẻ tiền, KHÔNG dùng văn nói suồng sã kiểu page giải trí, KHÔNG chèn emoji màu mè làm mất chất chuyên gia.",
+        "voice": "Giữ nguyên 100% phong cách phân tích chuyên sâu: giọng chuyên gia sắc sảo, lập luận logic đa chiều (Bối cảnh & dữ kiện -> Nguyên nhân/Cơ chế -> Tác động đa chiều & hàm ý -> Góc nhìn mở), văn phong báo chí chuẩn mực.",
+        "forbidden": "TUYỆT ĐỐI KHÔNG cắt ngắn bài phân tích thành tin vắn dưới 155 từ (trên Facebook) hoặc lược bỏ lập luận đa chiều; KHÔNG giật tít rẻ tiền, KHÔNG dùng văn nói suồng sã kiểu page giải trí, KHÔNG chèn emoji màu mè làm mất chất chuyên gia.",
         "hook_cues": "'tại sao', 'sự thật', 'cảnh báo', 'bất ngờ'",
         "cta_cues": "'quan điểm', 'theo bạn', 'bình luận', 'thảo luận'",
-        "fb_len": "140-200 từ chia 3 đoạn phân tích mạch lạc (Bối cảnh -> Nguyên nhân/Tác động -> Nhận định)",
+        "fb_len": "160-220 từ chia 3-4 đoạn phân tích mạch lạc có chiều sâu (Bối cảnh & dữ kiện -> Nguyên nhân/Cơ chế -> Tác động đa chiều -> Nhận định); TUYỆT ĐỐI KHÔNG rút gọn dưới 155 từ",
     },
     "brief": {
         "label": "Tin vắn cô đọng",
@@ -223,7 +223,7 @@ def execute_chat_completion(
         try:
             resp = _SESSION.post(
                 f"{base_url}/chat/completions", headers=headers,
-                json={"model": model, "messages": messages, "stream": False, "max_tokens": 1200},
+                json={"model": model, "messages": messages, "stream": False, "max_tokens": 1800},
                 timeout=(3.0, timeout),
             )
             if resp.status_code == 200:
@@ -345,10 +345,28 @@ def refine_post(
         f"\n- CỤM TỪ CỐT LÕI BẮT BUỘC GIỮ NGUYÊN VĂN TỪ TIN GỐC (chèn tự nhiên ít nhất 60-80% cụm này): {', '.join(missing)}"
         if (needs_cos and missing) else ""
     )
-    len_rule = (
-        "40-75 từ, 1-2 đoạn ngắn cực sắc bén cho Threads"
-        if plat == "threads"
-        else ("85-130 từ chia 3 đoạn ngắn (cô đọng để nâng mật độ TF-IDF Cosine >= 0.55)" if needs_cos else scfg["fb_len"])
+    if plat == "threads":
+        len_rule = (
+            "60-85 từ chia 2 đoạn phân tích sắc sảo cho Threads; giữ đủ lập luận cốt lõi, không cắt cụt ý"
+            if clean_style == "deep"
+            else "40-75 từ, 1-2 đoạn ngắn cực sắc bén cho Threads"
+        )
+    elif clean_style == "deep":
+        len_rule = (
+            "160-220 từ chia 3-4 đoạn phân tích chuyên sâu có chiều sâu (Bối cảnh & dữ kiện -> Nguyên nhân/Cơ chế -> Tác động đa chiều & hàm ý -> Câu hỏi mở); TUYỆT ĐỐI KHÔNG rút gọn dưới 155 từ — để nâng Cosine >= 0.55 hãy lặp và phân tích xoay quanh chính cụm từ khóa, tên riêng, số liệu từ tin gốc trong từng đoạn thay vì cắt ngắn bài"
+            if needs_cos
+            else scfg["fb_len"]
+        )
+    else:
+        len_rule = (
+            "85-130 từ chia 3 đoạn ngắn (cô đọng để nâng mật độ TF-IDF Cosine >= 0.55)"
+            if needs_cos
+            else scfg["fb_len"]
+        )
+    cos_rule = (
+        "2. BÁM TIN GỐC (Cosine TF-IDF >= 0.45): Lồng ghép nguyên văn cụm từ khóa, tên riêng, số liệu từ tin gốc làm trục phân tích xuyên suốt 3-4 đoạn; đào sâu đúng dữ kiện tin gốc thay vì cắt ngắn bài hoặc viết lan man ngoài chủ đề.\n"
+        if clean_style == "deep"
+        else "2. BÁM TIN GỐC (Cosine TF-IDF >= 0.45): Lặp lại nguyên văn cụm từ khóa, tên riêng, số liệu từ tin gốc; hạn chế câu mở rộng chung chung.\n"
     )
     sys_prompt = (
         f"Bạn là Biên tập viên Trưởng tối ưu nội dung {plat.upper()} theo vòng lặp phản hồi XAI.\n"
@@ -356,7 +374,7 @@ def refine_post(
         f"RÀNG BUỘC BẢO TOÀN CHẤT GIỌNG: {scfg['forbidden']} Chỉ nâng cấp các trụ cột XAI đang thiếu ngay bên trong đúng phong cách {scfg['label']}, giữ nguyên tông giọng, cách xưng hô và mật độ biểu cảm của bản nháp v1 — KHÔNG đồng hóa về giọng viral đại trà.\n"
         "NHIỆM VỤ: Nâng cấp bản nháp v1 lên v2 đạt Hạng S (>=85/100) trên 4 trụ cột:\n"
         f"1. HOOK (<=15 từ, đúng chất {scfg['label']}): chứa câu hỏi '?' và 1 từ khóa thu hút ({scfg['hook_cues']}).\n"
-        "2. BÁM TIN GỐC (Cosine TF-IDF >= 0.45): Lặp lại nguyên văn cụm từ khóa, tên riêng, số liệu từ tin gốc; hạn chế câu mở rộng chung chung.\n"
+        f"{cos_rule}"
         f"3. CẤU TRÚC & ĐỘ DÀI: {len_rule}.\n"
         f"4. CTA (đúng chất {scfg['label']}): kết thúc bằng câu hỏi mở '?' chứa từ khóa kêu gọi ({scfg['cta_cues']}).\n"
         'ĐẦU RA DUY NHẤT 1 KHỐI JSON: {"hook":"...","body":"...","cta":"...","hashtags":["#tag"],"full_post":"..."}'

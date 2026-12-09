@@ -60,6 +60,7 @@ def _classify_checklist_with_scores(
     source_text: str = "",
     content: str = "",
     platform: str = "facebook",
+    style: str = "trend",
 ) -> Tuple[List[str], List[str], List[str]]:
     """Tách khuyến nghị thành (flaws, passed, missing_source_terms); ép gắn cờ khi Cosine < 85."""
     trend_score = float(breakdown.get("trend_similarity_score", 0.0))
@@ -80,7 +81,14 @@ def _classify_checklist_with_scores(
             flaws.append(txt)
 
     if trend_score < 85.0:
-        rng = "45-70 từ (Threads)" if platform == "threads" else "90-130 từ (Facebook)"
+        if platform == "threads":
+            rng = "60-85 từ (Threads Phân tích chuyên sâu)" if style == "deep" else "45-70 từ (Threads)"
+        else:
+            rng = (
+                "160-220 từ (Facebook Phân tích chuyên sâu — giữ đủ chiều sâu lập luận, không cắt ngắn)"
+                if style == "deep"
+                else "90-130 từ (Facebook)"
+            )
         hint = f" (bổ sung: {', '.join(missing_terms[:4])})" if missing_terms else ""
         flaws.insert(
             0,
@@ -152,7 +160,9 @@ def render_curator_panel(content: str, selected_article: Optional[Dict[str, Any]
 
         src_for_cls = st.session_state.get("active_draft_article") or selected_article or {}
         src_full_cls = f"{src_for_cls.get('title', '')} {src_for_cls.get('summary', '')}".strip() if isinstance(src_for_cls, dict) else ""
-        flaws, passed, missing_for_ui = _classify_checklist_with_scores(checklist, breakdown, metrics, src_full_cls, content, platform=platform)
+        flaws, passed, missing_for_ui = _classify_checklist_with_scores(
+            checklist, breakdown, metrics, src_full_cls, content, platform=platform, style=style
+        )
 
         if content.strip() and selected_article:
             st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
@@ -170,8 +180,13 @@ def render_curator_panel(content: str, selected_article: Optional[Dict[str, Any]
                         cur_cos = float(baseline_eval.get("breakdown", {}).get("trend_similarity_score", 0.0))
                         missing_terms = extract_missing_source_terms(src_full, clean_content, max_terms=6)
                         flaws_for_ai = list(flaws)
-                        if cur_cos < 85.0:
-                            flaws_for_ai.insert(0, f"Độ bám tin gốc (Cosine) đang đạt {cur_cos:.1f}/100 (< 85). Hãy giữ sát cụm từ chuyên môn từ tin gốc.")
+                        if cur_cos < 85.0 and not any("cosine" in f.lower() for f in flaws_for_ai):
+                            deep_note = (
+                                " Lồng ghép từ khóa tin gốc vào từng đoạn phân tích (giữ đủ 160-220 từ trên Facebook / 60-85 từ trên Threads, KHÔNG cắt ngắn)."
+                                if style == "deep"
+                                else " Hãy giữ sát cụm từ chuyên môn từ tin gốc."
+                            )
+                            flaws_for_ai.insert(0, f"Độ bám tin gốc (Cosine) đang đạt {cur_cos:.1f}/100 (< 85).{deep_note}")
                         if not flaws_for_ai:
                             flaws_for_ai = ["Nâng cao Hook, tăng độ bám tin gốc Cosine lên >=85/100 và hoàn thiện CTA."]
 
